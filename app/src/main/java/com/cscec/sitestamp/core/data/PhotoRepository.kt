@@ -5,6 +5,7 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Log
 import com.cscec.sitestamp.core.watermark.WatermarkRenderer
 import java.io.File
 import java.text.SimpleDateFormat
@@ -30,6 +31,7 @@ class PhotoRepository(private val context: Context) {
     }
 
     fun saveWatermarked(originalFile: File, data: WatermarkRenderer.WatermarkData): SaveResult {
+        val t0 = System.currentTimeMillis()
         val dir = File(
             context.getExternalFilesDir(Environment.DIRECTORY_PICTURES),
             "SiteStamp_watermarked"
@@ -56,9 +58,14 @@ class PhotoRepository(private val context: Context) {
         }
 
         val outputFile = watermarkedFile
+        val tRender = System.currentTimeMillis() - t0
 
         // 只把带水印的成品存进相册
         val savedUri = saveToGallery(outputFile, watermarkDisplayName(originalFile.name))
+        Log.d(
+            "SiteStamp",
+            "saveWatermarked render=${tRender}ms gallery=${System.currentTimeMillis() - t0 - tRender}ms total=${System.currentTimeMillis() - t0}ms"
+        )
 
         // 删掉私有目录里的原图，省空间也杜绝无水印件残留
         try {

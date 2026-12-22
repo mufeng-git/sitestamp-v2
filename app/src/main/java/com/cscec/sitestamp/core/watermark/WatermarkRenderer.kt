@@ -121,7 +121,10 @@ object WatermarkRenderer {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(originalFile.path, bounds)
         val opts = BitmapFactory.Options().apply {
-            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 4096)
+            // 上限 5120 长边：12MP / 16MP 原图不降采样，48MP 输出降一档到 12MP，兼顾像素与内存
+            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, 5120)
+            // 直接解码成可写位图，省掉一次整图 copy（无旋转时可直接落笔）
+            inMutable = true
         }
         val decoded = BitmapFactory.decodeFile(originalFile.path, opts)
             ?: throw IllegalStateException("无法解码原图：${originalFile.path}")
@@ -131,7 +134,7 @@ object WatermarkRenderer {
         drawByStyle(Canvas(bitmap), bitmap.width, bitmap.height, data)
 
         FileOutputStream(outputFile).use { fos ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 94, fos)
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
         }
         bitmap.recycle()
 

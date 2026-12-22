@@ -1,12 +1,16 @@
 package com.cscec.sitestamp.feature.capture
 
 import android.content.Context
+import android.util.Size
 import android.util.Log
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
@@ -32,7 +36,8 @@ class CameraController(private val context: Context) {
                 provider = p
                 val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    .setTargetAspectRatio(androidx.camera.core.AspectRatio.RATIO_4_3)
+                    .setResolutionSelector(highResSelector())
+                    .setJpegQuality(92)
                     .build()
                 imageCapture = capture
                 val preview = Preview.Builder().build().also {
@@ -56,6 +61,18 @@ class CameraController(private val context: Context) {
         }
         if (previewView != null && lifecycleOwner != null) bind(previewView, lifecycleOwner)
     }
+
+    /** 4:3 优先，尽量拿高像素：目标 4032×3024（约 12MP），设备不支持时取最接近的较低档。 */
+    private fun highResSelector(): ResolutionSelector =
+        ResolutionSelector.Builder()
+            .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+            .setResolutionStrategy(
+                ResolutionStrategy(
+                    Size(4032, 3024),
+                    ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                )
+            )
+            .build()
 
     fun toggleFlash(): Boolean {
         flashOn = !flashOn
