@@ -1,0 +1,412 @@
+package com.cscec.sitestamp.feature.capture
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.cscec.sitestamp.core.data.PhotoRecordEntity
+import com.cscec.sitestamp.core.location.LocationSnapshot
+import com.cscec.sitestamp.core.model.PhotoRecord
+import com.cscec.sitestamp.core.model.Project
+import com.cscec.sitestamp.core.model.Template
+import com.cscec.sitestamp.core.model.TemplateField
+import com.cscec.sitestamp.core.model.WatermarkStyle
+import com.cscec.sitestamp.core.watermark.LogoProcessor
+import com.cscec.sitestamp.core.watermark.WatermarkRenderer
+import com.cscec.sitestamp.di.AppContainer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+data class CaptureUiState(
+    val projects: List<Project> = emptyList(),
+    val currentProject: Project? = null,
+    val templates: List<Template> = emptyList(),
+    val currentTemplate: Template? = null,
+    val fields: List<TemplateField> = emptyList(),
+    val fieldValues: Map<String, String> = emptyMap(),
+    val recentValues: Map<String, List<String>> = emptyMap(),
+    val style: WatermarkStyle = WatermarkStyle(),
+    val location: LocationSnapshot = LocationSnapshot(),
+    val weatherText: String = "",
+    val captureTime: String = "",
+    val recentPhotos: List<PhotoRecord> = emptyList(),
+    val isSaving: Boolean = false,
+    val banner: String? = null,
+    val bannerOk: Boolean = true,
+    val lastThumb: String? = null,
+    val bannerSeq: Long = 0L
+)
+
+class CaptureViewModel(private val container: AppContainer) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(CaptureUiState())
+    val uiState: StateFlow<CaptureUiState> = _uiState.asStateFlow()
+
+    private val projectRepo = container.projectRepository
+    private val templateRepo = container.templateRepository
+    private val photoRecordRepo = container.photoRecordRepository
+    private val mediaRepo = container.mediaRepository
+    private val locationRepo = container.locationRepository
+    private val weatherRepo = container.weatherRepository
+    private val settings = container.settingsStore
+
+    private var sticky: Map<String, String> = emptyMap()
+    private var templatesJob: Job? = null
+    private var fieldsJob: Job? = null
+    private var logoCachePath: String? = null
+    private var logoCache: Bitmap? = null
+
+    init {
+        viewModelScope.launch {
+            projectRepo.observeProjects().collect { list ->
+                val cur = _uiState.value.currentProject
+                val next = list.firstOrNull { it.id == cur?.id }
+                    ?: list.firstOrNull { it.isDefault }
+                    ?: list.firstOrNull()
+                _uiState.update { it.copy(projects = list, currentProject = next) }
+                if (next != null && next.id != cur?.id) onProjectSelected(next)
+            }
+        }
+        viewModelScope.launch {
+            val project = projectRepo.ensureDefaultProject()
+            templateRepo.ensureTemplates(project.id)
+        }
+        viewModelScope.launch {
+            settings.sticky.collect { map ->
+                sticky = map
+                applySticky()
+            }
+        }
+        viewModelScope.launch {
+            settings.recent.collect { map -> _uiState.update { it.copy(recentValues = map) } }
+        }
+        viewModelScope.launch {
+            locationRepo.location.collect { loc ->
+                _uiState.update { it.copy(location = loc) }
+                weatherRepo.refresh(loc.latitude, loc.longitude)
+            }
+        }
+        viewModelScope.launch {
+            weatherRepo.weatherText.collect { text -> _uiState.update { it.copy(weatherText = text) } }
+        }
+        viewModelScope.launch {
+            photoRecordRepo.observeRecent().collect { list -> _uiState.update { it.copy(recentPhotos = list) } }
+        }
+        viewModelScope.launch {
+            while (true) {
+                _uiState.update { it.copy(captureTime = WatermarkRenderer.nowTime()) }
+                delay(1000)
+            }
+        }
+        refreshLocation()
+    }
+
+    // ------------------------------------------------------------ 项目 / 模板
+
+    private fun onProjectSelected(project: Project) {
+        viewModelScope.launch {
+            templateRepo.ensureTemplates(project.id)
+            templatesJob?.cancel()
+            templatesJob = viewModelScope.launch {
+                templateRepo.observeTemplates(project.id).collect { list ->
+                    _uiState.update { it.copy(templates = list) }
+                    val cur = _uiState.value.currentTemplate
+                    val next = list.firstOrNull { it.id == cur?.id }
+                        ?: list.firstOrNull { it.isDefault }
+                        ?: list.firstOrNull()
+                    if (next != null && next.id != cur?.id) onTemplateSelected(next)
+                }
+            }
+        }
+    }
+
+    private fun onTemplateSelected(template: Template) {
+        _uiState.update {
+            it.copy(
+                currentTemplate = template,
+                style = WatermarkStyle.fromJson(template.styleConfig)
+            )
+        }
+        viewModelScope.launch {
+            templateRepo.ensureFixedFields(template.id)
+            fieldsJob?.cancel()
+            fieldsJob = viewModelScope.launch {
+                templateRepo.observeFields(template.id).collect { fields ->
+                    _uiState.update { st ->
+                        val values = st.fieldValues.toMutableMap()
+                        fields.forEach { f ->
+                            if (!values.containsKey(f.fieldKey)) {
+                                values[f.fieldKey] = sticky[f.fieldKey]?.takeIf { it.isNotBlank() }
+                                    ?: f.defaultValue?.takeIf { it.isNotBlank() }
+                                    ?: ""
+                            }
+                        }
+                        st.copy(fields = fields, fieldValues = values)
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectProject(project: Project) {
+        viewModelScope.launch {
+            projectRepo.setDefault(project.id)
+            _uiState.update { it.copy(currentProject = project) }
+            onProjectSelected(project)
+        }
+    }
+
+    fun createProject(name: String, company: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch { projectRepo.createProject(name, company) }
+    }
+
+    fun deleteProject(project: Project) {
+        viewModelScope.launch { projectRepo.deleteProject(project) }
+    }
+
+    fun selectTemplate(template: Template) {
+        viewModelScope.launch {
+            val project = _uiState.value.currentProject ?: return@launch
+            templateRepo.setDefault(project.id, template.id)
+            onTemplateSelected(template)
+        }
+    }
+
+    fun addTemplate(name: String) {
+        if (name.isBlank()) return
+        viewModelScope.launch {
+            val project = _uiState.value.currentProject ?: return@launch
+            templateRepo.addTemplate(project.id, name)
+        }
+    }
+
+    fun deleteTemplate(template: Template) {
+        viewModelScope.launch { templateRepo.deleteTemplate(template) }
+    }
+
+    // ------------------------------------------------------------ 字段 / 样式
+
+    private fun applySticky() {
+        _uiState.update { st ->
+            if (st.fields.isEmpty()) return@update st
+            val values = st.fieldValues.toMutableMap()
+            st.fields.forEach { f ->
+                if (values[f.fieldKey].isNullOrBlank()) {
+                    val s = sticky[f.fieldKey]?.takeIf { it.isNotBlank() }
+                        ?: f.defaultValue?.takeIf { it.isNotBlank() }
+                    if (!s.isNullOrBlank()) values[f.fieldKey] = s
+                }
+            }
+            st.copy(fieldValues = values)
+        }
+    }
+
+    fun updateFieldValue(field: TemplateField, value: String) {
+        _uiState.update { it.copy(fieldValues = it.fieldValues + (field.fieldKey to value)) }
+        viewModelScope.launch {
+            settings.setSticky(field.fieldKey, value)
+            settings.pushRecent(field.fieldKey, value)
+        }
+    }
+
+    fun updateStyle(style: WatermarkStyle) {
+        val tpl = _uiState.value.currentTemplate
+        _uiState.update {
+            it.copy(style = style, currentTemplate = tpl?.copy(styleConfig = style.toJson()))
+        }
+        if (tpl != null) {
+            viewModelScope.launch { templateRepo.updateStyle(tpl.id, style.toJson()) }
+        }
+    }
+
+    fun importLogo(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                val path = withContext(Dispatchers.IO) {
+                    val resolver = container.appContext.contentResolver
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                        throw IllegalStateException("无法读取该图片")
+                    }
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1024 || bounds.outHeight / sample > 1024) sample *= 2
+                    val opts = BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = Bitmap.Config.ARGB_8888
+                    }
+                    val src = resolver.openInputStream(uri)?.use {
+                        BitmapFactory.decodeStream(it, null, opts)
+                    } ?: throw IllegalStateException("图片解码失败")
+
+                    val processed = LogoProcessor.process(src)
+                    if (processed !== src) src.recycle()
+
+                    val dir = File(container.appContext.filesDir, "logos").apply { mkdirs() }
+                    dir.listFiles()?.forEach { it.delete() }
+                    val dest = File(dir, "logo_" + System.currentTimeMillis() + ".png")
+                    dest.outputStream().use { out ->
+                        processed.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    }
+                    processed.recycle()
+                    dest.absolutePath
+                }
+                logoCachePath = null
+                logoCache = null
+                updateStyle(_uiState.value.style.copy(logoPath = path))
+                showBanner("logo 已更新", true)
+            } catch (t: Throwable) {
+                Log.e("SiteStamp", "importLogo failed", t)
+                showBanner("logo 导入失败：" + (t.message ?: "未知错误"), false)
+            }
+        }
+    }
+
+    fun clearLogo() {
+        logoCachePath = null
+        logoCache = null
+        updateStyle(_uiState.value.style.copy(logoPath = ""))
+    }
+
+    // ------------------------------------------------------------ 定位 / 拍摄
+
+    fun refreshLocation() {
+        locationRepo.requestUpdate()
+    }
+
+    fun createOriginalFile(): File = mediaRepo.createOriginalFile()
+
+    fun capture(originalFile: File) {
+        viewModelScope.launch {
+            if (_uiState.value.isSaving) return@launch
+            _uiState.update { it.copy(isSaving = true) }
+            val state = _uiState.value
+            val project = state.currentProject
+            val template = state.currentTemplate
+            val data = currentWatermarkData()
+            if (project == null || template == null || data == null) {
+                _uiState.update { it.copy(isSaving = false) }
+                showBanner("尚未选择项目或模板", false)
+                return@launch
+            }
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    mediaRepo.saveWatermarked(originalFile, data)
+                }
+                val snapshot = _uiState.value.location
+                photoRecordRepo.insert(
+                    PhotoRecordEntity(
+                        projectId = project.id,
+                        templateId = template.id,
+                        originalUri = result.originalUri,
+                        watermarkedUri = result.watermarkedUri,
+                        capturedAt = System.currentTimeMillis(),
+                        latitude = snapshot.latitude,
+                        longitude = snapshot.longitude,
+                        accuracy = snapshot.accuracy,
+                        fieldSnapshot = data.fields.joinToString(";") { it.first + "=" + it.second }
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        lastThumb = result.watermarkedFile.absolutePath,
+                        banner = "已保存到相册",
+                        bannerOk = true,
+                        bannerSeq = it.bannerSeq + 1
+                    )
+                }
+            } catch (t: Throwable) {
+                Log.e("SiteStamp", "capture failed", t)
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        banner = "保存失败：" + (t.message ?: "未知错误"),
+                        bannerOk = false,
+                        bannerSeq = it.bannerSeq + 1
+                    )
+                }
+            }
+        }
+    }
+
+    fun showBanner(message: String, ok: Boolean) {
+        _uiState.update {
+            it.copy(banner = message, bannerOk = ok, bannerSeq = it.bannerSeq + 1)
+        }
+    }
+
+    fun dismissBanner() {
+        _uiState.update { it.copy(banner = null) }
+    }
+
+    suspend fun renderOverlay(width: Int, height: Int): Bitmap? = withContext(Dispatchers.IO) {
+        val data = currentWatermarkData() ?: return@withContext null
+        try {
+            WatermarkRenderer.renderOverlay(width, height, data)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun currentLogo(): Bitmap? {
+        val path = _uiState.value.style.logoPath
+        if (path.isBlank()) return null
+        if (path == logoCachePath) return logoCache
+        val bmp = try {
+            BitmapFactory.decodeFile(path)
+        } catch (_: Throwable) {
+            null
+        }
+        logoCachePath = path
+        logoCache = bmp
+        return bmp
+    }
+
+    private fun currentWatermarkData(): WatermarkRenderer.WatermarkData? {
+        val state = _uiState.value
+        val project = state.currentProject ?: return null
+        val snapshot = state.location
+        return WatermarkRenderer.WatermarkData(
+            projectName = project.name,
+            company = project.company,
+            fields = state.fields
+                .filter { it.isVisible && it.fieldType != "auto" }
+                .map { it.label to (state.fieldValues[it.fieldKey] ?: "") },
+            captureTime = state.captureTime.ifBlank { WatermarkRenderer.nowTime() },
+            gpsText = locationRepo.formatGps(snapshot),
+            addressText = locationRepo.formatAddress(snapshot),
+            latitude = snapshot.latitude,
+            longitude = snapshot.longitude,
+            weatherText = if (state.style.showWeather) state.weatherText else "",
+            style = state.style.styleId,
+            logo = currentLogo(),
+            logoScale = state.style.logoScale,
+            logoAnchor = state.style.logoAnchor,
+            logoWhite = state.style.logoWhite,
+            bgArgb = state.style.bgArgb(),
+            primaryColor = state.style.primaryColor,
+            textColor = state.style.textColor.takeIf { it != 0 },
+            showCoords = state.style.showCoords,
+            showGps = state.style.showCoords,
+            showTime = state.style.showTime,
+            showAddress = state.style.showAddress
+        )
+    }
+
+    override fun onCleared() {
+        locationRepo.stopUpdates()
+        super.onCleared()
+    }
+}

@@ -1,0 +1,260 @@
+package com.cscec.sitestamp
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
+import android.graphics.Typeface
+import com.cscec.sitestamp.core.model.WatermarkStyle
+import com.cscec.sitestamp.core.watermark.WatermarkRenderer
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.io.FileOutputStream
+
+/**
+ * 在 JVM 上真实渲染 3 款水印样张（Robolectric native graphics + 系统中文），
+ * 输出到 `app/build/reports/watermark/`，改样式时先看图再交付。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33], qualifiers = "zh-rCN-w1080dp-h1440dp-xxhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class WatermarkRenderTest {
+
+    private fun loadFont(): Typeface? {
+        val candidates = listOf(
+            "C:/Windows/Fonts/msyh.ttc",
+            "C:/Windows/Fonts/simhei.ttf",
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc"
+        )
+        for (path in candidates) {
+            val f = File(path)
+            if (f.exists()) return Typeface.createFromFile(f)
+        }
+        return null
+    }
+
+    private fun samplePhoto(w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.rgb(196, 194, 190))
+        val shade = Paint().apply {
+            shader = LinearGradient(
+                0f, 0f, w.toFloat(), h.toFloat(),
+                intArrayOf(Color.rgb(214, 212, 208), Color.rgb(178, 176, 172)),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), shade)
+        val streak = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(20, 96, 98, 102)
+            strokeWidth = 3f
+        }
+        var x = 0f
+        while (x < w) {
+            val len = (h * (0.35f + (x % 7) / 14f))
+            c.drawLine(x, 0f, x, len, streak)
+            x += 23f
+        }
+        return bmp
+    }
+
+    private fun data(style: Int) = WatermarkRenderer.WatermarkData(
+        projectName = "乌兹别克斯坦国家博物馆项目",
+        company = "中建国际建设有限公司",
+        fields = listOf("检查类型" to "质量验收", "施工内容" to "梁板钢筋绑扎"),
+        captureTime = "2026-12-21 22:10",
+        gpsText = "GPS：41.305769, 69.242995 (±4m)",
+        addressText = "地址：乌兹别克斯坦, Tashkent, Bobur ko'chasi 174",
+        latitude = 41.305769,
+        longitude = 69.242995,
+        weatherText = "晴 6℃",
+        style = style,
+        logo = null,
+        bgArgb = Color.argb(255, 244, 245, 247),
+        primaryColor = Color.rgb(47, 123, 246),
+        textColor = null,
+        showCoords = false,
+        showGps = false,
+        showTime = true,
+        showAddress = true
+    )
+
+    @Test
+    fun renderAllStyles() {
+        WatermarkRenderer.customTypeface = loadFont()
+        val w = 1200
+        val h = 1600
+        val outDir = File("build/reports/watermark").apply { mkdirs() }
+        val base = samplePhoto(w, h)
+
+        val names = mapOf(
+            1 to "block_三段式",
+            2 to "card_极简时间",
+            3 to "white_白卡"
+        )
+        var produced = 0
+        for (style in 1..3) {
+            val overlay = WatermarkRenderer.renderOverlay(w, h, data(style))
+            val composed = base.copy(Bitmap.Config.ARGB_8888, true)
+            Canvas(composed).drawBitmap(overlay, 0f, 0f, null)
+            val file = File(outDir, "style_${style}_${names[style]}.png")
+            FileOutputStream(file).use { composed.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val probe = composed.getPixel(w / 2, h / 2)
+            require(probe != Color.BLACK) { "style $style 渲染为纯黑，图形模式未生效" }
+            overlay.recycle()
+            composed.recycle()
+            produced++
+            println("rendered -> ${file.absolutePath} (${file.length()} bytes, center=${Integer.toHexString(probe)})")
+        }
+        base.recycle()
+        assertTrue("应渲染出 3 张样张，实际 $produced", produced == 3)
+    }
+
+    private fun darken(color: Int, factor: Float): Int {
+        val r = (((color shr 16) and 0xFF) * factor).toInt().coerceIn(0, 255)
+        val g = (((color shr 8) and 0xFF) * factor).toInt().coerceIn(0, 255)
+        val b = ((color and 0xFF) * factor).toInt().coerceIn(0, 255)
+        return (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+    }
+
+    @Test
+    fun blockStyleHasThreeDistinctSegments() {
+        val w = 1200
+        val h = 1600
+        val data = data(WatermarkStyle.STYLE_BLOCK).copy(
+            bgArgb = Color.argb(255, 244, 245, 247),
+            primaryColor = 0x6190DB,
+            fields = listOf("检查类型" to "质量验收", "施工内容" to "梁板钢筋绑扎"),
+            weatherText = "晴 6℃",
+            addressText = "地址：乌兹别克斯坦, Tashkent"
+        )
+        val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+        val primary = 0xFF6190DB.toInt()
+        val bg = 0xFFF4F5F7.toInt()
+        val footer = darken(primary, 0.72f)
+        var cP = 0
+        var cB = 0
+        var cF = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                when (overlay.getPixel(x, y)) {
+                    primary -> cP++
+                    bg -> cB++
+                    footer -> cF++
+                }
+            }
+        }
+        overlay.recycle()
+        assertTrue("标题条主色像素应 > 50000，实际 $cP", cP > 50_000)
+        assertTrue("字段区底色像素应 > 50000，实际 $cB", cB > 50_000)
+        assertTrue("落款条压暗色像素应 > 20000，实际 $cF", cF > 20_000)
+        assertTrue("三段颜色应互不相同", primary != bg && bg != footer && primary != footer)
+    }
+
+    @Test
+    fun whiteStyleAccentBarIsOpaquePrimary() {
+        val w = 1200
+        val h = 1600
+        val data = data(WatermarkStyle.STYLE_WHITE).copy(
+            bgArgb = Color.argb(250, 255, 255, 255),
+            primaryColor = 0x6190DB
+        )
+        val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+        val primary = 0xFF6190DB.toInt()
+        var count = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                if (overlay.getPixel(x, y) == primary) count++
+            }
+        }
+        overlay.recycle()
+        assertTrue("白卡强调条/时间应为不透明主色，实际像素 $count", count > 1_000)
+    }
+
+    @Test
+    fun cardStyleHasWhiteTextOnDarkCard() {
+        val w = 1200
+        val h = 1600
+        val data = data(WatermarkStyle.STYLE_CARD).copy(
+            bgArgb = Color.argb(186, 8, 11, 15),
+            primaryColor = 0x6190DB
+        )
+        val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+        var cDark = 0
+        var cWhite = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val p = overlay.getPixel(x, y)
+                val a = (p ushr 24) and 0xFF
+                val r = (p shr 16) and 0xFF
+                val g = (p shr 8) and 0xFF
+                val b = p and 0xFF
+                if (a > 150 && r < 40 && g < 40 && b < 40) cDark++
+                if (p == Color.WHITE) cWhite++
+            }
+        }
+        overlay.recycle()
+        assertTrue("极简时间卡底应为深色，实际 $cDark", cDark > 50_000)
+        assertTrue("极简时间卡应有白色文字，实际 $cWhite", cWhite > 1_000)
+    }
+
+    @Test
+    fun whiteCardHasDarkTextOnWhiteCard() {
+        val w = 1200
+        val h = 1600
+        val data = data(WatermarkStyle.STYLE_WHITE).copy(
+            bgArgb = Color.argb(250, 255, 255, 255),
+            primaryColor = 0x6190DB
+        )
+        val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+        val bg = Color.argb(250, 255, 255, 255)
+        val ink = Color.rgb(24, 26, 30)
+        var cBg = 0
+        var cInk = 0
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val p = overlay.getPixel(x, y)
+                if (p == bg) cBg++
+                if (p == ink) cInk++
+            }
+        }
+        overlay.recycle()
+        assertTrue("白卡底应为白色，实际 $cBg", cBg > 50_000)
+        assertTrue("白卡正文应为深色，实际 $cInk", cInk > 1_000)
+    }
+
+    @Test
+    fun legacyStylesStillRenderWithOpaqueAccent() {
+        val w = 1200
+        val h = 1600
+        val primary = 0xFF6190DB.toInt()
+        for (style in listOf(WatermarkStyle.STYLE_TIMEBAR, WatermarkStyle.STYLE_COMPACT)) {
+            val data = data(style).copy(
+                bgArgb = Color.argb(205, 10, 14, 20),
+                primaryColor = 0x6190DB
+            )
+            val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+            var cP = 0
+            var cInk = 0
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val p = overlay.getPixel(x, y)
+                    if (p == primary) cP++
+                    if (p == Color.WHITE) cInk++
+                }
+            }
+            overlay.recycle()
+            assertTrue("样式 $style 应有不透明主色强调条，实际 $cP", cP > 100)
+            assertTrue("样式 $style 应有浅色文字，实际 $cInk", cInk > 500)
+        }
+    }
+}
