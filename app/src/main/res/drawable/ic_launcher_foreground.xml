@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 相机机身 -->
+    <path
+        android:fillColor="#2F7BF6"
+        android:pathData="M34,37 L43,37 L46,32 L62,32 L65,37 L74,37 C77.3,37 80,39.7 80,43 L80,69 C80,72.3 77.3,75 74,75 L34,75 C30.7,75 28,72.3 28,69 L28,43 C28,39.7 30.7,37 34,37 Z" />
+
+    <!-- 镜头外圈 -->
+    <path
+        android:fillColor="#0E141C"
+        android:pathData="M54,42 C61.18,42 67,47.82 67,55 C67,62.18 61.18,68 54,68 C46.82,68 41,62.18 41,55 C41,47.82 46.82,42 54,42 Z" />
+
+    <!-- 镜头内圈 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,46 C58.97,46 63,50.03 63,55 C63,59.97 58.97,64 54,64 C49.03,64 45,59.97 45,55 C45,50.03 49.03,46 54,46 Z" />
+
+    <!-- 镜头内的对勾：现场水印/验收 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M49.5,55 L52.8,58.3 L58.8,51.5"
+        android:strokeColor="#2F7BF6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.2" />
+
+    <!-- 闪光点 -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M73,42 C74.66,42 76,43.34 76,45 C76,46.66 74.66,48 73,48 C71.34,48 70,46.66 70,45 C70,43.34 71.34,42 73,42 Z" />
+</vector>

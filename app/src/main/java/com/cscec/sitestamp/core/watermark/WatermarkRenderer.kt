@@ -43,6 +43,7 @@ object WatermarkRenderer {
         val longitude: Double? = null,
         val showGps: Boolean = true,
         val showAddress: Boolean = true,
+        val showProject: Boolean = true,
         val showTime: Boolean = true,
         val brandColor: Int = DEFAULT_BRAND,
         val weatherText: String = "",
@@ -216,7 +217,8 @@ object WatermarkRenderer {
         val cardW = w * 0.68f
         val marginX = w * 0.034f
         val marginBottom = h * 0.030f
-        val headerH = cardW * 0.145f
+        val showProject = data.showProject && data.projectName.isNotBlank()
+        val headerH = if (showProject) cardW * 0.145f else 0f
         val footH = cardW * 0.082f
         val rowH = cardW * 0.085f
         val padIn = cardW * 0.030f
@@ -329,24 +331,26 @@ object WatermarkRenderer {
         val headInk = inkOn(primary, null)
         val footInk = inkOn(footerColor, null)
 
-        drawLogo(canvas, data.logo, marginX + padIn, cardRight - padIn, cardTop + headerH / 2f, logoH, data)
+        if (showProject) drawLogo(canvas, data.logo, marginX + padIn, cardRight - padIn, cardTop + headerH / 2f, logoH, data)
 
         // ---- 标题（超长自动缩字号，右侧永远留出 padIn，不贴边不裁字）
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
         text.typeface = boldFace
         text.color = headInk
-        val projectTitle = data.projectName.trim()
-        val titleMaxW = blockTitleMaxW
-        var drawTitleS = titleS
-        text.textSize = drawTitleS
-        while (text.measureText(projectTitle) > titleMaxW && drawTitleS > titleS * 0.55f) {
-            drawTitleS *= 0.94f
+        if (showProject) {
+            val projectTitle = data.projectName.trim()
+            val titleMaxW = blockTitleMaxW
+            var drawTitleS = titleS
             text.textSize = drawTitleS
+            while (text.measureText(projectTitle) > titleMaxW && drawTitleS > titleS * 0.55f) {
+                drawTitleS *= 0.94f
+                text.textSize = drawTitleS
+            }
+            canvas.drawText(
+                fitText(projectTitle, titleMaxW, text), contentX,
+                cardTop + headerH / 2f + drawTitleS * 0.36f, text
+            )
         }
-        canvas.drawText(
-            fitText(projectTitle, titleMaxW, text), contentX,
-            cardTop + headerH / 2f + drawTitleS * 0.36f, text
-        )
 
         // ---- 字段区
         var y = cardTop + headerH + padIn
@@ -469,6 +473,8 @@ object WatermarkRenderer {
         val valueS = unit * 0.94f
         val timeS = unit * 1.20f
         val accentH = unit * 0.55f
+        val showProject = data.showProject && data.projectName.isNotBlank()
+        val hasTitleRow = showProject || data.logo != null
 
         val ink = inkOn(data.bgArgb, data.textColor)
         val sub = secondaryOn(ink)
@@ -497,7 +503,7 @@ object WatermarkRenderer {
         }
 
         val meta = buildMeta(data)
-        var cardH = accentH + pad * 2f + titleS * 1.5f + timeS * 1.6f + contentH
+        var cardH = accentH + pad * 2f + (if (hasTitleRow) titleS * 1.5f else 0f) + timeS * 1.6f + contentH
         if (meta.isNotEmpty()) cardH += labelS * 1.6f
 
         val top = h - mb - cardH
@@ -530,11 +536,13 @@ object WatermarkRenderer {
 
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
         var y = top + accentH + pad
-        text.textSize = titleS
-        text.typeface = boldFace
-        text.color = ink
-        canvas.drawText(fitText(data.projectName.trim(), titleMax, text), titleX, y + titleS, text)
-        y += titleS * 1.5f
+        if (showProject) {
+            text.textSize = titleS
+            text.typeface = boldFace
+            text.color = ink
+            canvas.drawText(fitText(data.projectName.trim(), titleMax, text), titleX, y + titleS, text)
+        }
+        if (hasTitleRow) y += titleS * 1.5f
 
         text.textSize = timeS
         text.color = data.primaryColor
@@ -601,7 +609,7 @@ object WatermarkRenderer {
         )
 
         val parts = ArrayList<String>()
-        if (data.projectName.isNotBlank()) parts.add(data.projectName.trim())
+        if (data.showProject && data.projectName.isNotBlank()) parts.add(data.projectName.trim())
         if (data.weatherText.isNotBlank()) parts.add(data.weatherText.trim())
         if (data.showAddress) {
             val a = cleanAddress(data.addressText)
@@ -647,7 +655,7 @@ object WatermarkRenderer {
         }
         val fieldPart = data.fields.filter { it.second.isNotBlank() }
             .joinToString(" · ") { it.second.trim() }
-        val line2 = listOf(data.projectName.trim(), fieldPart)
+        val line2 = listOf(if (data.showProject) data.projectName.trim() else "", fieldPart)
             .filter { it.isNotEmpty() }.joinToString(" · ")
         val line3 = data.company.trim()
 
@@ -732,13 +740,16 @@ object WatermarkRenderer {
         val locLine = locParts.joinToString(" · ")
         val company = data.company.trim()
 
+        val showProject = data.showProject && data.projectName.isNotBlank()
+        val hasTopRow = showProject || data.logo != null
         val timeS = cardW * 0.145f
         val subS = cardW * 0.031f
-        val topRowH = cardW * 0.050f
+        val topRowH = if (hasTopRow) cardW * 0.050f else 0f
+        val topGap = if (hasTopRow) cardW * 0.020f else 0f
         val gap = cardW * 0.020f
         val divGap = cardW * 0.026f
 
-        var cardH = pad * 2f + topRowH + gap + timeS + gap * 0.4f + subS
+        var cardH = pad * 2f + topRowH + topGap + timeS + gap * 0.4f + subS
         if (locLine.isNotEmpty()) cardH += divGap * 2f + 2f + subS
         if (company.isNotEmpty()) cardH += subS * 0.9f + cardW * 0.014f
 
@@ -777,23 +788,25 @@ object WatermarkRenderer {
             canvas, data.logo, x0 + pad, x1 - pad,
             y + topRowH / 2f, logoH, data
         )
-        val titleX = if (data.logo != null && data.logoAnchor == 0) x0 + pad + logoW + cardW * 0.018f else x0 + pad
-        val logoLeft = when (data.logoAnchor.coerceIn(0, 2)) {
-            0 -> x0 + pad
-            1 -> x0 + pad + (textMaxW - logoW) / 2f
-            else -> x1 - pad - logoW
+        if (showProject) {
+            val titleX = if (data.logo != null && data.logoAnchor == 0) x0 + pad + logoW + cardW * 0.018f else x0 + pad
+            val logoLeft = when (data.logoAnchor.coerceIn(0, 2)) {
+                0 -> x0 + pad
+                1 -> x0 + pad + (textMaxW - logoW) / 2f
+                else -> x1 - pad - logoW
+            }
+            val titleMax = if (data.logo != null && data.logoAnchor != 0) {
+                max(logoLeft - cardW * 0.012f - titleX, cardW * 0.2f)
+            } else {
+                max(textMaxW - (titleX - (x0 + pad)), cardW * 0.2f)
+            }
+            text.textSize = topRowH * 0.58f
+            text.typeface = boldFace
+            val title = fitText(data.projectName.trim(), titleMax, text)
+            text.color = ink
+            canvas.drawText(title, titleX, y + topRowH / 2f + text.textSize * 0.36f, text)
         }
-        val titleMax = if (data.logo != null && data.logoAnchor != 0) {
-            max(logoLeft - cardW * 0.012f - titleX, cardW * 0.2f)
-        } else {
-            max(textMaxW - (titleX - (x0 + pad)), cardW * 0.2f)
-        }
-        text.textSize = topRowH * 0.58f
-        text.typeface = boldFace
-        val title = fitText(data.projectName.trim(), titleMax, text)
-        text.color = ink
-        canvas.drawText(title, titleX, y + topRowH / 2f + text.textSize * 0.36f, text)
-        y += topRowH + gap
+        y += topRowH + topGap
 
         text.textSize = timeS
         text.typeface = boldFace

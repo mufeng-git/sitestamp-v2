@@ -257,4 +257,59 @@ class WatermarkRenderTest {
             assertTrue("样式 $style 应有浅色文字，实际 $cInk", cInk > 500)
         }
     }
+
+    private fun opaqueHeight(bmp: Bitmap): Int {
+        var top = -1
+        var bottom = -1
+        for (y in 0 until bmp.height) {
+            var has = false
+            for (x in 0 until bmp.width) {
+                if (((bmp.getPixel(x, y) ushr 24) and 0xFF) > 8) {
+                    has = true
+                    break
+                }
+            }
+            if (has) {
+                if (top < 0) top = y
+                bottom = y
+            }
+        }
+        return if (top < 0) 0 else bottom - top + 1
+    }
+
+    @Test
+    fun showProjectOffRemovesProjectTitleAndShrinksCard() {
+        val w = 1200
+        val h = 1600
+        val primary = 0xFF6190DB.toInt()
+        for (style in 1..3) {
+            val on = data(style).copy(
+                showProject = true,
+                bgArgb = Color.argb(255, 244, 245, 247),
+                primaryColor = 0x6190DB
+            )
+            val off = on.copy(showProject = false)
+            val o1 = WatermarkRenderer.renderOverlay(w, h, on)
+            val o2 = WatermarkRenderer.renderOverlay(w, h, off)
+            val h1 = opaqueHeight(o1)
+            val h2 = opaqueHeight(o2)
+            var primaryOn = 0
+            var primaryOff = 0
+            if (style == WatermarkStyle.STYLE_BLOCK) {
+                for (y in 0 until h) {
+                    for (x in 0 until w) {
+                        if (o1.getPixel(x, y) == primary) primaryOn++
+                        if (o2.getPixel(x, y) == primary) primaryOff++
+                    }
+                }
+            }
+            o1.recycle()
+            o2.recycle()
+            assertTrue("样式 $style 关闭项目后水印高度应变小：on=$h1 off=$h2", h2 < h1)
+            if (style == WatermarkStyle.STYLE_BLOCK) {
+                assertTrue("三段式标题条主色像素应 > 50000，实际 $primaryOn", primaryOn > 50_000)
+                assertTrue("关闭项目后不应再画标题条，实际 $primaryOff", primaryOff == 0)
+            }
+        }
+    }
 }

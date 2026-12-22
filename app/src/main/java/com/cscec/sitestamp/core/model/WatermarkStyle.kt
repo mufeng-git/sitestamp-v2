@@ -18,6 +18,7 @@ data class WatermarkStyle(
     val logoScale: Float = 1f,
     val logoAnchor: Int = 0,      // 0 左 / 1 中 / 2 右
     val logoWhite: Boolean = false,
+    val showProject: Boolean = true,
     val showTime: Boolean = true,
     val showWeather: Boolean = true,
     val showAddress: Boolean = true,
@@ -37,6 +38,7 @@ data class WatermarkStyle(
         put("logoScale", logoScale.toDouble())
         put("logoAnchor", logoAnchor)
         put("logoWhite", logoWhite)
+        put("showProject", showProject)
         put("showTime", showTime)
         put("showWeather", showWeather)
         put("showAddress", showAddress)
@@ -115,6 +117,7 @@ data class WatermarkStyle(
                     logoScale = o.optDouble("logoScale", 1.0).toFloat().coerceIn(0.5f, 1.5f),
                     logoAnchor = o.optInt("logoAnchor", 0).coerceIn(0, 2),
                     logoWhite = o.optBoolean("logoWhite", false),
+                    showProject = o.optBoolean("showProject", true),
                     showTime = o.optBoolean("showTime", true),
                     showWeather = o.optBoolean("showWeather", true),
                     showAddress = o.optBoolean("showAddress", true),

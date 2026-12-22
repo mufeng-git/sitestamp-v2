@@ -18,6 +18,8 @@ class ProjectRepository(private val db: AppDatabase) {
     fun observeProjects(): Flow<List<Project>> =
         dao.observeAll().map { list -> list.map { it.toModel() } }
 
+    suspend fun getById(id: Long): Project? = dao.getById(id)?.toModel()
+
     /** 首启没有项目时自动建一个默认项目；没有默认时把第一个设为默认。 */
     suspend fun ensureDefaultProject(): Project = defaultMutex.withLock {
         dao.getDefault()?.let { return@withLock it.toModel() }
@@ -42,6 +44,39 @@ class ProjectRepository(private val db: AppDatabase) {
         )
         dao.setDefaultOnly(id)
         return id
+    }
+
+    /** 复制项目配置：项目本身 + 全部模板（样式/开关原样继承）+ 模板字段；新项目设为当前。 */
+    suspend fun copyProject(projectId: Long, newName: String): Long {
+        val src = dao.getById(projectId) ?: throw IllegalStateException("项目不存在")
+        val newId = dao.insert(
+            ProjectEntity(
+                name = newName.trim(),
+                company = src.company,
+                logoPath = src.logoPath,
+                isDefault = false,
+                createdAt = System.currentTimeMillis()
+            )
+        )
+        val templateDao = db.templateDao()
+        val fieldDao = db.fieldDao()
+        templateDao.getAllByProject(projectId).forEachIndexed { index, tpl ->
+            val newTplId = templateDao.insert(
+                TemplateEntity(
+                    projectId = newId,
+                    name = tpl.name,
+                    styleConfig = tpl.styleConfig,
+                    isDefault = index == 0,
+                    sortOrder = tpl.sortOrder
+                )
+            )
+            val fields = fieldDao.getByTemplate(tpl.id)
+            if (fields.isNotEmpty()) {
+                fieldDao.insertAll(fields.map { it.copy(id = 0, templateId = newTplId) })
+            }
+        }
+        dao.setDefaultOnly(newId)
+        return newId
     }
 
     suspend fun setDefault(id: Long) = dao.setDefaultOnly(id)
@@ -114,6 +149,30 @@ class TemplateRepository(private val db: AppDatabase) {
         fieldDao.insertAll(fixedFieldEntities(id))
         return id
     }
+
+    /**
+     * 一键复制模板：样式配置（样式 / 底色 / 透明度 / 主色 / 文字色 / logo / 位置 / 大小 / 反白 / 各显示开关）
+     * 与字段整体继承，只换名称；新模板不抢默认，由调用方决定是否切过去。
+     */
+    suspend fun copyTemplate(templateId: Long, newName: String): Long {
+        val src = dao.getById(templateId) ?: throw IllegalStateException("模板不存在")
+        val newId = dao.insert(
+            TemplateEntity(
+                projectId = src.projectId,
+                name = newName.trim(),
+                styleConfig = src.styleConfig,
+                isDefault = false,
+                sortOrder = dao.maxSortOrder(src.projectId) + 1
+            )
+        )
+        val fields = fieldDao.getByTemplate(src.id)
+        if (fields.isNotEmpty()) {
+            fieldDao.insertAll(fields.map { it.copy(id = 0, templateId = newId) })
+        }
+        return newId
+    }
+
+    suspend fun getById(id: Long): Template? = dao.getById(id)?.toModel()
 
     suspend fun deleteTemplate(template: Template) {
         fieldDao.deleteByTemplate(template.id)

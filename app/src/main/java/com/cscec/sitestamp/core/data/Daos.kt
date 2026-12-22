@@ -41,6 +41,12 @@ interface TemplateDao {
     @Query("SELECT * FROM templates WHERE projectId = :projectId ORDER BY sortOrder ASC, id ASC")
     fun observeByProject(projectId: Long): Flow<List<TemplateEntity>>
 
+    @Query("SELECT * FROM templates WHERE projectId = :projectId ORDER BY sortOrder ASC, id ASC")
+    suspend fun getAllByProject(projectId: Long): List<TemplateEntity>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM templates WHERE projectId = :projectId")
+    suspend fun maxSortOrder(projectId: Long): Int
+
     @Query("SELECT * FROM templates WHERE projectId = :projectId AND isDefault = 1 LIMIT 1")
     suspend fun getDefault(projectId: Long): TemplateEntity?
 

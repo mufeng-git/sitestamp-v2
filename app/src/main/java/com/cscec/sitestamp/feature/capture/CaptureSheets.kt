@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -65,10 +66,12 @@ fun ProjectSheet(
     onSelect: (Project) -> Unit,
     onDelete: (Project) -> Unit,
     onCreate: (String, String) -> Unit,
+    onCopy: (Project, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCreate by remember { mutableStateOf(false) }
+    var copyTarget by remember { mutableStateOf<Project?>(null) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -117,6 +120,13 @@ fun ProjectSheet(
                             if (p.id == current?.id) {
                                 Text("使用中", color = BrandColors.Primary, fontSize = 12.sp)
                             }
+                            IconButton(onClick = { copyTarget = p }) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "复制项目",
+                                    tint = BrandColors.TextSecondary
+                                )
+                            }
                             IconButton(onClick = { onDelete(p) }) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -137,6 +147,17 @@ fun ProjectSheet(
                 showCreate = false
             },
             onDismiss = { showCreate = false }
+        )
+    }
+    copyTarget?.let { p ->
+        RenameCopyDialog(
+            title = "复制项目配置",
+            initialName = p.name + " 副本",
+            onConfirm = { name ->
+                onCopy(p, name)
+                copyTarget = null
+            },
+            onDismiss = { copyTarget = null }
         )
     }
 }
@@ -184,10 +205,12 @@ fun TemplateSheet(
     onSelect: (Template) -> Unit,
     onDelete: (Template) -> Unit,
     onCreate: (String) -> Unit,
+    onCopy: (Template, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var showCreate by remember { mutableStateOf(false) }
+    var copyTarget by remember { mutableStateOf<Template?>(null) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -232,6 +255,13 @@ fun TemplateSheet(
                             if (tpl.id == current?.id) {
                                 Text("使用中", color = BrandColors.Primary, fontSize = 12.sp)
                             }
+                            IconButton(onClick = { copyTarget = tpl }) {
+                                Icon(
+                                    Icons.Default.ContentCopy,
+                                    contentDescription = "复制模板",
+                                    tint = BrandColors.TextSecondary
+                                )
+                            }
                             IconButton(onClick = { onDelete(tpl) }) {
                                 Icon(
                                     Icons.Default.Delete,
@@ -273,6 +303,47 @@ fun TemplateSheet(
             dismissButton = { TextButton(onClick = { showCreate = false }) { Text("取消") } }
         )
     }
+    copyTarget?.let { tpl ->
+        RenameCopyDialog(
+            title = "复制模板",
+            initialName = tpl.name + " 副本",
+            onConfirm = { name ->
+                onCopy(tpl, name)
+                copyTarget = null
+            },
+            onDismiss = { copyTarget = null }
+        )
+    }
+}
+
+@Composable
+private fun RenameCopyDialog(
+    title: String,
+    initialName: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("名称（可修改后保存）") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (name.isNotBlank()) onConfirm(name.trim()) },
+                enabled = name.isNotBlank()
+            ) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

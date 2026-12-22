@@ -195,6 +195,46 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch { templateRepo.deleteTemplate(template) }
     }
 
+    /** 复制模板（样式/开关/字段整体继承），新模板直接切为当前，方便改名后继续调整再保存。 */
+    fun copyTemplate(template: Template, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val newId = templateRepo.copyTemplate(template.id, newName)
+                templateRepo.setDefault(template.projectId, newId)
+                val newTpl = templateRepo.getById(newId)
+                if (newTpl != null) {
+                    _uiState.update { it.copy(currentTemplate = newTpl) }
+                    onTemplateSelected(newTpl)
+                }
+                showBanner("已复制模板：" + newName.trim(), true)
+            } catch (t: Throwable) {
+                Log.e("SiteStamp", "copyTemplate failed", t)
+                showBanner("复制失败：" + (t.message ?: "未知错误"), false)
+            }
+        }
+    }
+
+    /** 复制项目配置（项目 + 全部模板的样式/开关 + 字段），新项目自动设为当前。 */
+    fun copyProject(project: Project, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val newId = projectRepo.copyProject(project.id, newName)
+                // 列表流会优先保留当前项目，复制后需要主动切到新项目
+                val newProject = projectRepo.getById(newId)
+                if (newProject != null) {
+                    _uiState.update { it.copy(currentProject = newProject) }
+                    onProjectSelected(newProject)
+                }
+                showBanner("已复制项目：" + newName.trim(), true)
+            } catch (t: Throwable) {
+                Log.e("SiteStamp", "copyProject failed", t)
+                showBanner("复制失败：" + (t.message ?: "未知错误"), false)
+            }
+        }
+    }
+
     // ------------------------------------------------------------ 字段 / 样式
 
     private fun applySticky() {
@@ -400,6 +440,7 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             textColor = state.style.textColor.takeIf { it != 0 },
             showCoords = state.style.showCoords,
             showGps = state.style.showCoords,
+            showProject = state.style.showProject,
             showTime = state.style.showTime,
             showAddress = state.style.showAddress
         )

@@ -304,6 +304,10 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
             onSelect = { vm.selectProject(it); showProjectSheet = false },
             onDelete = { vm.deleteProject(it) },
             onCreate = { name, company -> vm.createProject(name, company) },
+            onCopy = { p, name ->
+                vm.copyProject(p, name)
+                showProjectSheet = false
+            },
             onDismiss = { showProjectSheet = false }
         )
     }
@@ -314,6 +318,10 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
             onSelect = { vm.selectTemplate(it); showTemplateSheet = false },
             onDelete = { vm.deleteTemplate(it) },
             onCreate = { name -> vm.addTemplate(name) },
+            onCopy = { t, name ->
+                vm.copyTemplate(t, name)
+                showTemplateSheet = false
+            },
             onDismiss = { showTemplateSheet = false }
         )
     }

@@ -164,6 +164,7 @@ fun WatermarkSettingsSheet(
 
             item {
                 SsSectionTitle("显示内容")
+                ToggleRow("项目名称", style.showProject) { onStyleChange(style.copy(showProject = it)) }
                 ToggleRow("拍摄时间", style.showTime) { onStyleChange(style.copy(showTime = it)) }
                 ToggleRow("天气", style.showWeather) { onStyleChange(style.copy(showWeather = it)) }
                 ToggleRow("地址", style.showAddress) { onStyleChange(style.copy(showAddress = it)) }
