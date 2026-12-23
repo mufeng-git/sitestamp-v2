@@ -1,14 +1,17 @@
 package com.cscec.sitestamp.core.watermark
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
@@ -56,7 +59,7 @@ object WatermarkRenderer {
         /** 字段区底色（已含用户设定的透明度）。 */
         val bgArgb: Int = Color.argb(186, 8, 11, 15),
         /** 标题条 / 落款 / 强调块颜色。 */
-        val primaryColor: Int = Color.rgb(46, 109, 181),
+        val primaryColor: Int = Color.rgb(0, 160, 233),
         /** 正文颜色；null = 按底色亮度自动取黑或白。 */
         val textColor: Int? = null,
         /** 是否在水印里显示经纬度。 */
@@ -70,15 +73,57 @@ object WatermarkRenderer {
     @Volatile
     var customTypeface: Typeface? = null
 
-    private fun face(bold: Boolean): Typeface = customTypeface ?: Typeface.create(
-        if (bold) "sans-serif-medium" else "sans-serif",
-        if (bold) Typeface.BOLD else Typeface.NORMAL
-    )
+    @Volatile
+    private var boldAppFont: Typeface? = null
+
+    @Volatile
+    private var regularAppFont: Typeface? = null
+
+    /**
+     * 加载随包中文标准字：思源黑体（Noto Sans SC）Variable 子集，
+     * 粗体 wght=700、正文 wght=400；缺失字形由系统字体回退。
+     */
+    fun initTypeface(context: Context) {
+        try {
+            val am = context.assets
+            boldAppFont = Typeface.Builder(am, "fonts/NotoSansSC-VF.ttf")
+                .setFontVariationSettings("'wght' 700")
+                .build()
+            regularAppFont = Typeface.Builder(am, "fonts/NotoSansSC-VF.ttf")
+                .setFontVariationSettings("'wght' 400")
+                .build()
+            android.util.Log.d(
+                "SiteStamp",
+                "typeface loaded: bold=${boldAppFont != null} regular=${regularAppFont != null}"
+            )
+        } catch (_: Throwable) {
+            boldAppFont = null
+            regularAppFont = null
+            android.util.Log.w("SiteStamp", "typeface load failed, fallback to system sans-serif")
+        }
+    }
+
+    private fun face(bold: Boolean): Typeface = customTypeface
+        ?: (if (bold) boldAppFont else regularAppFont)
+        ?: Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
 
     private val boldFace: Typeface get() = face(true)
     private val normalFace: Typeface get() = face(false)
 
-    private const val DEFAULT_BRAND = 0xFF2F7BF6.toInt()
+    private const val DEFAULT_BRAND = 0xFF00A0E9.toInt()
+
+    /** 水印卡片统一尺寸 / 位置：三款样式共用同一套比例，切换样式时大小与位置不跳变。 */
+    private const val CARD_WIDTH_RATIO = 0.66f
+    private const val CARD_MARGIN_X_RATIO = 0.034f
+    private const val CARD_MARGIN_BOTTOM_RATIO = 0.030f
+    private const val CARD_RADIUS_RATIO = 0.030f
+
+    /** 细线（分隔线 / 高光边）。 */
+    private fun linePaint(color: Int, width: Float): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.color = color
+            strokeWidth = width
+        }
 
     /** 三段式（蓝标题条 / 字段区 / 蓝落款 + 透明 logo），默认样式。 */
         const val STYLE_BLOCK = 1
@@ -217,15 +262,15 @@ object WatermarkRenderer {
      */
     private fun drawBlock(canvas: Canvas, w: Int, h: Int, data: WatermarkData) {
         // 尺寸全部按卡片宽度归一化：换画幅时版式比例不变
-        val cardW = w * 0.68f
-        val marginX = w * 0.034f
-        val marginBottom = h * 0.030f
+        val cardW = w * CARD_WIDTH_RATIO
+        val marginX = w * CARD_MARGIN_X_RATIO
+        val marginBottom = h * CARD_MARGIN_BOTTOM_RATIO
         val showProject = data.showProject && data.projectName.isNotBlank()
         val headerH = if (showProject) cardW * 0.145f else 0f
         val footH = cardW * 0.082f
         val rowH = cardW * 0.085f
         val padIn = cardW * 0.030f
-        val radius = cardW * 0.028f
+        val radius = cardW * CARD_RADIUS_RATIO
 
         val titleS = headerH * 0.46f
         // 标签与值同字号同基线，整块才能"一条线"对齐
@@ -248,7 +293,7 @@ object WatermarkRenderer {
         if (data.weatherText.isNotBlank()) rows.add("天\u3000气" to data.weatherText.trim())
         if (data.showCoords) {
             val c = cleanGps(data.gpsText)
-            if (c.isNotEmpty()) rows.add("坐\u3000标" to c)
+            if (c.isNotEmpty()) rows.add("位\u3000置" to c)
         }
         val addr = if (data.showAddress) cleanAddress(data.addressText) else ""
         if (addr.isNotEmpty()) rows.add("地\u3000点" to addr)
@@ -306,7 +351,7 @@ object WatermarkRenderer {
             cardRect, radius, radius,
             Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.TRANSPARENT
-                setShadowLayer(radius * 1.6f, 0f, radius * 0.5f, Color.argb(64, 0, 0, 0))
+                setShadowLayer(radius * 1.8f, 0f, radius * 0.42f, Color.argb(72, 0, 0, 0))
             }
         )
 
@@ -330,6 +375,19 @@ object WatermarkRenderer {
         )
         canvas.restore()
 
+        // 标题条 / 落款条的细高光边，卡片更立体
+        val edgeW = max(1f, cardW * 0.0018f)
+        if (showProject) {
+            canvas.drawLine(
+                marginX, cardTop + headerH - edgeW / 2f, cardRight, cardTop + headerH - edgeW / 2f,
+                linePaint(Color.argb(44, 255, 255, 255), edgeW)
+            )
+        }
+        canvas.drawLine(
+            marginX, cardTop + headerH + bodyH, cardRight, cardTop + headerH + bodyH,
+            linePaint(Color.argb(56, 255, 255, 255), edgeW)
+        )
+
         val ink = inkOn(data.bgArgb, data.textColor)
         val headInk = inkOn(primary, null)
         val footInk = inkOn(footerColor, null)
@@ -349,28 +407,36 @@ object WatermarkRenderer {
                 drawTitleS *= 0.94f
                 text.textSize = drawTitleS
             }
+            text.letterSpacing = 0.02f
             canvas.drawText(
                 fitText(projectTitle, titleMaxW, text), contentX,
                 cardTop + headerH / 2f + drawTitleS * 0.36f, text
             )
+            text.letterSpacing = 0f
         }
 
-        // ---- 字段区
+        // ---- 字段区（标签弱化 + 行间细分隔线）
         var y = cardTop + headerH + padIn
-        for ((label, lines) in laid) {
+        val rowDivider = linePaint(Color.argb(22, 0, 0, 0), max(1f, cardW * 0.0016f))
+        for ((index, item) in laid.withIndex()) {
+            val (label, lines) = item
             text.textSize = labelS
             text.typeface = boldFace
-            text.color = ink
+            text.color = secondaryOn(ink)
             canvas.drawText(label, marginX + padIn, y + rowH * 0.52f + labelS * 0.36f, text)
 
             text.textSize = bodyS
             text.typeface = normalFace
+            text.color = ink
             var vy = y + rowH * 0.52f + bodyS * 0.36f
             for (line in lines) {
                 canvas.drawText(line, marginX + padIn + labelW, vy, text)
                 vy += rowH
             }
             y += rowH * lines.size
+            if (index < laid.size - 1) {
+                canvas.drawLine(marginX + padIn, y, cardRight - padIn, y, rowDivider)
+            }
         }
 
         // ---- 落款
@@ -380,10 +446,12 @@ object WatermarkRenderer {
         text.textSize = footS
         text.typeface = normalFace
         text.color = footInk
+        text.letterSpacing = 0.01f
         canvas.drawText(
             footText, marginX + padIn,
             cardTop + headerH + bodyH + footH / 2f + footS * 0.36f, text
         )
+        text.letterSpacing = 0f
     }
 
     /**
@@ -467,10 +535,10 @@ object WatermarkRenderer {
     private fun drawWhite(canvas: Canvas, w: Int, h: Int, data: WatermarkData) {
         val unit = h * 0.0195f
         val pad = h * 0.026f
-        val cardW = w * 0.62f
-        val mx = w * 0.030f
-        val mb = h * 0.032f
-        val radius = w * 0.016f
+        val cardW = w * CARD_WIDTH_RATIO
+        val mx = w * CARD_MARGIN_X_RATIO
+        val mb = h * CARD_MARGIN_BOTTOM_RATIO
+        val radius = cardW * CARD_RADIUS_RATIO
         val titleS = unit * 1.30f
         val labelS = unit * 0.80f
         val valueS = unit * 0.94f
@@ -511,6 +579,14 @@ object WatermarkRenderer {
 
         val top = h - mb - cardH
         val right = mx + cardW
+        // 柔和投影
+        canvas.drawRoundRect(
+            RectF(mx, top, right, top + cardH), radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.TRANSPARENT
+                setShadowLayer(radius * 1.6f, 0f, radius * 0.35f, Color.argb(52, 0, 0, 0))
+            }
+        )
         canvas.save()
         val clip = Path().apply {
             addRoundRect(RectF(mx, top, right, top + cardH), radius, radius, Path.Direction.CW)
@@ -519,6 +595,15 @@ object WatermarkRenderer {
         canvas.drawRect(RectF(mx, top, right, top + cardH), Paint().apply { color = data.bgArgb })
         canvas.drawRect(RectF(mx, top, right, top + accentH), Paint().apply { color = data.primaryColor })
         canvas.restore()
+        // 细描边
+        canvas.drawRoundRect(
+            RectF(mx, top, right, top + cardH), radius, radius,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = max(1f, cardW * 0.0016f)
+                color = Color.argb(20, 0, 0, 0)
+            }
+        )
 
         val logoH = titleS * 1.15f
         val logoW = drawLogo(
@@ -543,16 +628,23 @@ object WatermarkRenderer {
             text.textSize = titleS
             text.typeface = boldFace
             text.color = ink
+            text.letterSpacing = 0.02f
             canvas.drawText(fitText(data.projectName.trim(), titleMax, text), titleX, y + titleS, text)
+            text.letterSpacing = 0f
         }
         if (hasTitleRow) y += titleS * 1.5f
 
         text.textSize = timeS
+        text.typeface = boldFace
         text.color = data.primaryColor
+        text.letterSpacing = -0.01f
         canvas.drawText(cleanTime(data.captureTime), mx + pad, y + timeS, text)
+        text.letterSpacing = 0f
         y += timeS * 1.6f
 
-        for ((label, lines) in laid) {
+        val rowDivider = linePaint(Color.argb(16, 0, 0, 0), max(1f, cardW * 0.0016f))
+        for ((index, item) in laid.withIndex()) {
+            val (label, lines) = item
             text.textSize = labelS
             text.typeface = normalFace
             text.color = sub
@@ -566,6 +658,9 @@ object WatermarkRenderer {
                 vy += valueS * 1.55f
             }
             y += valueS * 1.55f * lines.size
+            if (index < laid.size - 1) {
+                canvas.drawLine(mx + pad, y, right - pad, y, rowDivider)
+            }
         }
         if (meta.isNotEmpty()) {
             text.textSize = labelS
@@ -716,11 +811,11 @@ object WatermarkRenderer {
 
     /** B 极简时间：深色半透明卡 + 大号时间 + 日期天气 + 地点 + 小 logo。 */
     private fun drawCard(canvas: Canvas, w: Int, h: Int, data: WatermarkData) {
-        val cardW = w * 0.60f
-        val mx = w * 0.034f
-        val mb = h * 0.030f
+        val cardW = w * CARD_WIDTH_RATIO
+        val mx = w * CARD_MARGIN_X_RATIO
+        val mb = h * CARD_MARGIN_BOTTOM_RATIO
         val pad = cardW * 0.042f
-        val radius = cardW * 0.030f
+        val radius = cardW * CARD_RADIUS_RATIO
         val x0 = mx
         val x1 = mx + cardW
 
@@ -773,6 +868,15 @@ object WatermarkRenderer {
         }
         canvas.clipPath(clip)
         canvas.drawRect(RectF(x0, y0, x1, y1), Paint().apply { color = data.bgArgb })
+        // 顶部微高光渐变，提升玻璃质感
+        val glass = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                0f, y0, 0f, y1,
+                intArrayOf(Color.argb(18, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+                null, Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawRect(RectF(x0, y0, x1, y1), glass)
         canvas.restore()
         canvas.drawRoundRect(
             RectF(x0, y0, x1, y1), radius, radius,
@@ -781,6 +885,14 @@ object WatermarkRenderer {
                 strokeWidth = max(1.5f, cardW * 0.0022f)
                 color = Color.argb(36, 255, 255, 255)
             }
+        )
+
+        // 左侧主色竖条（质感）
+        val spineW = max(2f, cardW * 0.005f)
+        canvas.drawRoundRect(
+            RectF(x0 + pad * 0.42f, y0 + pad * 1.1f, x0 + pad * 0.42f + spineW, y1 - pad * 1.1f),
+            spineW / 2f, spineW / 2f,
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = data.primaryColor }
         )
 
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -805,16 +917,20 @@ object WatermarkRenderer {
             }
             text.textSize = topRowH * 0.58f
             text.typeface = boldFace
+            text.letterSpacing = 0.02f
             val title = fitText(data.projectName.trim(), titleMax, text)
             text.color = ink
             canvas.drawText(title, titleX, y + topRowH / 2f + text.textSize * 0.36f, text)
+            text.letterSpacing = 0f
         }
         y += topRowH + topGap
 
         text.textSize = timeS
         text.typeface = boldFace
         text.color = ink
+        text.letterSpacing = -0.02f
         canvas.drawText(timePart, x0 + pad, y + timeS * 0.86f, text)
+        text.letterSpacing = 0f
         y += timeS + gap * 0.4f
 
         if (dateLine.isNotEmpty()) {
@@ -829,10 +945,7 @@ object WatermarkRenderer {
             y += divGap
             canvas.drawLine(
                 x0 + pad, y, x1 - pad, y,
-                Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.argb(32, 255, 255, 255)
-                    strokeWidth = max(1.5f, cardW * 0.002f)
-                }
+                linePaint(Color.argb(30, 255, 255, 255), max(1f, cardW * 0.0016f))
             )
             y += divGap
             text.textSize = subS
@@ -884,7 +997,7 @@ object WatermarkRenderer {
 
     internal fun cleanGps(raw: String): String {
         val text = raw.replace("GPS：", "").replace("GPS:", "").trim()
-        return if (text.isEmpty() || text == "定位未获取") "" else "坐标 $text"
+        return if (text.isEmpty() || text == "定位未获取") "" else "位置 $text"
     }
 
     internal fun cleanAddress(raw: String): String {

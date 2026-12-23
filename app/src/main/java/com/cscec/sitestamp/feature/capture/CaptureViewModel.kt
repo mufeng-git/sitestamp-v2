@@ -65,6 +65,8 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
     private var fieldsJob: Job? = null
     private var logoCachePath: String? = null
     private var logoCache: Bitmap? = null
+    private var presetLogo: Bitmap? = null
+    private var presetLogoLoaded = false
 
     init {
         viewModelScope.launch {
@@ -402,7 +404,20 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     private fun currentLogo(): Bitmap? {
         val path = _uiState.value.style.logoPath
-        if (path.isBlank()) return null
+        if (path.isBlank()) {
+            // 预设 logo：随包 assets/default_logo.png（中建 CI logo，已去白底）
+            if (!presetLogoLoaded) {
+                presetLogo = try {
+                    container.appContext.assets.open("default_logo.png").use {
+                        BitmapFactory.decodeStream(it)
+                    }
+                } catch (_: Throwable) {
+                    null
+                }
+                presetLogoLoaded = true
+            }
+            return presetLogo
+        }
         if (path == logoCachePath) return logoCache
         val bmp = try {
             BitmapFactory.decodeFile(path)

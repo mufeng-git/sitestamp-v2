@@ -20,7 +20,8 @@ import androidx.compose.ui.unit.sp
 object BrandColors {
     val Primary = Color(0xFF2F7BF6)
     val PrimaryDeep = Color(0xFF1B5BD0)
-    val Accent = Color(0xFFFFC53D)
+    /** 中建标准黄 R255 G240 B0。 */
+    val Accent = Color(0xFFFFF000)
     val Background = Color(0xFF0B0D10)
     val Surface = Color(0xFF101317)
     val SurfaceElevated = Color(0xFF1B2027)
@@ -29,7 +30,8 @@ object BrandColors {
     val TextSecondary = Color(0xFFA8B0BA)
     val TextTertiary = Color(0xFF6B7280)
     val Success = Color(0xFF34C759)
-    val Danger = Color(0xFFFF453A)
+    /** 中建标准红 R229 G0 B17。 */
+    val Danger = Color(0xFFE50011)
 
     /** 与 WatermarkRenderer 保持同一品牌色。 */
     const val BRAND_ARGB: Int = 0xFF2F7BF6.toInt()

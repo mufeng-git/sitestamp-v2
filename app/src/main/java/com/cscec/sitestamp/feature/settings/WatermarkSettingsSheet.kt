@@ -44,7 +44,7 @@ import com.cscec.sitestamp.ui.theme.SsSheetHandle
 import kotlin.math.roundToInt
 
 private val BG_COLORS = listOf(0xF4F5F7, 0xFFFFFF, 0x080B0F, 0x0A0E14, 0x1B2027, 0xC0C0C0)
-private val PRIMARY_COLORS = listOf(0x2F7BF6, 0x1B5BD0, 0x6190DB, 0x0EA5A4, 0xE5484D)
+private val PRIMARY_COLORS = listOf(0x00A0E9, 0x1B5BD0, 0xFFF000, 0xE50011, 0x0EA5A4)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -99,7 +99,8 @@ fun WatermarkSettingsSheet(
                                         styleId = id,
                                         bgColor = WatermarkStyle.defaultBgFor(id),
                                         bgAlpha = WatermarkStyle.defaultAlphaFor(id),
-                                        textColor = 0
+                                        textColor = 0,
+                                        logoWhite = WatermarkStyle.defaultLogoWhiteFor(id)
                                     )
                                 )
                             }
@@ -176,14 +177,14 @@ fun WatermarkSettingsSheet(
                 SsSectionTitle("Logo")
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        if (style.logoPath.isBlank()) "未设置 logo（可导入自定义图片）" else "当前：自定义图片",
+                        if (style.logoPath.isBlank()) "预设：中建 logo（可导入自定义图片）" else "当前：自定义图片",
                         color = BrandColors.TextSecondary,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(onClick = { pickImage.launch("image/*") }) { Text("选择图片") }
                     if (style.logoPath.isNotBlank()) {
-                        TextButton(onClick = onClearLogo) { Text("清除") }
+                            TextButton(onClick = onClearLogo) { Text("恢复预设") }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
