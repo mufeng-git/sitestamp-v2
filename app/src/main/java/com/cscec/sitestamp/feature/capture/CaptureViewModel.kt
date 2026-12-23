@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.cscec.sitestamp.BuildConfig
 import com.cscec.sitestamp.core.data.PhotoRecordEntity
 import com.cscec.sitestamp.core.location.LocationSnapshot
 import com.cscec.sitestamp.core.model.PhotoRecord
@@ -13,6 +14,9 @@ import com.cscec.sitestamp.core.model.Project
 import com.cscec.sitestamp.core.model.Template
 import com.cscec.sitestamp.core.model.TemplateField
 import com.cscec.sitestamp.core.model.WatermarkStyle
+import com.cscec.sitestamp.core.update.UpdateChecker
+import com.cscec.sitestamp.core.update.UpdateInfo
+import com.cscec.sitestamp.core.update.UpdateInstaller
 import com.cscec.sitestamp.core.watermark.LogoProcessor
 import com.cscec.sitestamp.core.watermark.WatermarkRenderer
 import com.cscec.sitestamp.di.AppContainer
@@ -44,7 +48,10 @@ data class CaptureUiState(
     val banner: String? = null,
     val bannerOk: Boolean = true,
     val lastThumb: String? = null,
-    val bannerSeq: Long = 0L
+    val bannerSeq: Long = 0L,
+    val updateInfo: UpdateInfo? = null,
+    val updateChecking: Boolean = false,
+    val updateProgress: Int? = null
 )
 
 class CaptureViewModel(private val container: AppContainer) : ViewModel() {
@@ -111,6 +118,10 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             }
         }
         refreshLocation()
+        viewModelScope.launch {
+            delay(1500)
+            checkForUpdate(manual = false)
+        }
     }
 
     // ------------------------------------------------------------ 项目 / 模板
@@ -391,6 +402,48 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
 
     fun dismissBanner() {
         _uiState.update { it.copy(banner = null) }
+    }
+
+    // ------------------------------------------------------------ 自建更新
+
+    fun checkForUpdate(manual: Boolean = false) {
+        if (_uiState.value.updateChecking) return
+        _uiState.update { it.copy(updateChecking = true) }
+        viewModelScope.launch {
+            val info = withContext(Dispatchers.IO) {
+                UpdateChecker.checkForUpdate(BuildConfig.VERSION_NAME)
+            }
+            _uiState.update { it.copy(updateChecking = false, updateInfo = info) }
+            if (manual && info == null) showBanner("已是最新版本", true)
+        }
+    }
+
+    fun installUpdate() {
+        val info = _uiState.value.updateInfo ?: return
+        if (_uiState.value.updateProgress != null) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(updateProgress = 0) }
+            try {
+                val apk = UpdateInstaller.download(container.appContext, info.apkUrl) { p ->
+                    _uiState.update { it.copy(updateProgress = p) }
+                }
+                _uiState.update { it.copy(updateProgress = null) }
+                if (!UpdateInstaller.canInstallPackages(container.appContext)) {
+                    UpdateInstaller.openInstallPermissionSettings(container.appContext)
+                    showBanner("请允许「安装未知应用」后重试", false)
+                } else {
+                    UpdateInstaller.install(container.appContext, apk)
+                }
+            } catch (t: Throwable) {
+                Log.e("SiteStamp", "installUpdate failed", t)
+                _uiState.update { it.copy(updateProgress = null) }
+                showBanner("更新下载失败：" + (t.message ?: "未知错误"), false)
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        _uiState.update { it.copy(updateInfo = null) }
     }
 
     suspend fun renderOverlay(width: Int, height: Int): Bitmap? = withContext(Dispatchers.IO) {

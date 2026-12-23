@@ -51,11 +51,14 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -85,7 +88,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
+import com.cscec.sitestamp.BuildConfig
 import com.cscec.sitestamp.core.model.TemplateField
+import com.cscec.sitestamp.core.update.UpdateInfo
 import com.cscec.sitestamp.feature.settings.WatermarkSettingsSheet
 import com.cscec.sitestamp.ui.theme.BrandColors
 import com.cscec.sitestamp.ui.theme.SsIconButton
@@ -346,13 +351,75 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
             onStyleChange = vm::updateStyle,
             onLogoPicked = vm::importLogo,
             onClearLogo = vm::clearLogo,
+            versionName = BuildConfig.VERSION_NAME,
+            checkingUpdate = state.updateChecking,
+            updateVersion = state.updateInfo?.versionName,
+            onCheckUpdate = { vm.checkForUpdate(manual = true) },
+            onInstallUpdate = { vm.installUpdate() },
             onDismiss = { showSettings = false }
+        )
+    }
+    state.updateInfo?.let { info ->
+        UpdateDialog(
+            info = info,
+            progress = state.updateProgress,
+            onInstall = { vm.installUpdate() },
+            onDismiss = { vm.dismissUpdate() }
         )
     }
 }
 
 private fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+@Composable
+private fun UpdateDialog(
+    info: UpdateInfo,
+    progress: Int?,
+    onInstall: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sizeMb = if (info.sizeBytes > 0) {
+        String.format(java.util.Locale.US, "%.1f MB", info.sizeBytes / 1024f / 1024f)
+    } else {
+        ""
+    }
+    AlertDialog(
+        onDismissRequest = { if (progress == null) onDismiss() },
+        title = { Text("发现新版本 v${info.versionName}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (info.notes.isNotBlank()) {
+                    Text(
+                        info.notes,
+                        color = BrandColors.TextSecondary,
+                        fontSize = 13.sp,
+                        maxLines = 6,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (sizeMb.isNotEmpty()) {
+                    Text("安装包 $sizeMb", color = BrandColors.TextSecondary, fontSize = 12.sp)
+                }
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress / 100f },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Text("下载中 $progress%", color = BrandColors.TextSecondary, fontSize = 12.sp)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onInstall, enabled = progress == null) {
+                Text(if (progress != null) "下载中…" else "立即更新")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = progress == null) { Text("稍后") }
+        }
+    )
+}
 
 // ---------------------------------------------------------------------- 顶栏
 

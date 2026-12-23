@@ -13,13 +13,34 @@ android {
         applicationId = "com.cscec.sitestamp.v2"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "2.0.0-alpha01"
+        versionCode = 2
+        versionName = "2.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            // 签名固定：默认复用本机 debug keystore（与已安装的调试包同签名，可直接覆盖安装）；
+            // CI 通过环境变量注入解码后的 keystore 路径与口令。
+            val ksPath = System.getenv("SITESTAMP_KEYSTORE_PATH")
+                ?: (project.findProperty("SITESTAMP_KEYSTORE_PATH") as String?)
+                ?: File(System.getProperty("user.home"), ".android/debug.keystore").absolutePath
+            storeFile = file(ksPath)
+            storePassword = System.getenv("SITESTAMP_KEYSTORE_PASSWORD")
+                ?: (project.findProperty("SITESTAMP_KEYSTORE_PASSWORD") as String?)
+                ?: "android"
+            keyAlias = System.getenv("SITESTAMP_KEY_ALIAS")
+                ?: (project.findProperty("SITESTAMP_KEY_ALIAS") as String?)
+                ?: "androiddebugkey"
+            keyPassword = System.getenv("SITESTAMP_KEY_PASSWORD")
+                ?: (project.findProperty("SITESTAMP_KEY_PASSWORD") as String?)
+                ?: "android"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -36,6 +57,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     testOptions {
         unitTests {

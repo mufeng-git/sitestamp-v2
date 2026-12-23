@@ -53,6 +53,11 @@ fun WatermarkSettingsSheet(
     onStyleChange: (WatermarkStyle) -> Unit,
     onLogoPicked: (Uri) -> Unit,
     onClearLogo: () -> Unit,
+    versionName: String = "",
+    checkingUpdate: Boolean = false,
+    updateVersion: String? = null,
+    onCheckUpdate: () -> Unit = {},
+    onInstallUpdate: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -99,8 +104,7 @@ fun WatermarkSettingsSheet(
                                         styleId = id,
                                         bgColor = WatermarkStyle.defaultBgFor(id),
                                         bgAlpha = WatermarkStyle.defaultAlphaFor(id),
-                                        textColor = 0,
-                                        logoWhite = WatermarkStyle.defaultLogoWhiteFor(id)
+                                        textColor = 0
                                     )
                                 )
                             }
@@ -215,6 +219,26 @@ fun WatermarkSettingsSheet(
                     Spacer(Modifier.weight(1f))
                     TextChip(if (style.logoWhite) "反白 开" else "反白 关", style.logoWhite) {
                         onStyleChange(style.copy(logoWhite = !style.logoWhite))
+                    }
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            item {
+                SsSectionTitle("应用更新")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "当前版本 $versionName",
+                        color = BrandColors.TextSecondary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (updateVersion != null) {
+                        TextButton(onClick = onInstallUpdate) { Text("更新到 v$updateVersion") }
+                    } else {
+                        TextButton(onClick = onCheckUpdate, enabled = !checkingUpdate) {
+                            Text(if (checkingUpdate) "检查中…" else "检查更新")
+                        }
                     }
                 }
             }

@@ -28,24 +28,21 @@ class BrandDefaultsTest {
     }
 
     @Test
-    fun defaultStyleUsesBrandBlueAndPresetLogoWhite() {
+    fun defaultStyleUsesBrandBlueAndKeepsLogoOriginalColor() {
         val style = WatermarkStyle()
         assertEquals(WatermarkStyle.BRAND_BLUE, style.primaryColor)
-        assertTrue("默认样式预设 logo 在品牌蓝标题条上应反白", style.logoWhite)
+        assertTrue("预设 logo 自带白字蓝底，默认不应整体反白", !style.logoWhite)
         assertEquals(0x00A0E9, style.primaryColor)
         assertTrue(WatermarkStyle.PRIMARY_PRESETS.any { it.first == 0xFFF000 })
         assertTrue(WatermarkStyle.PRIMARY_PRESETS.any { it.first == 0xE50011 })
-        assertTrue(WatermarkStyle.defaultLogoWhiteFor(WatermarkStyle.STYLE_BLOCK))
-        assertTrue(WatermarkStyle.defaultLogoWhiteFor(WatermarkStyle.STYLE_CARD))
-        assertTrue(!WatermarkStyle.defaultLogoWhiteFor(WatermarkStyle.STYLE_WHITE))
     }
 
     @Test
-    fun legacyStyleJsonWithPresetLogoBecomesWhiteOnBrandBlue() {
+    fun legacyStyleJsonMigratesBrandBlueAndKeepsLogoColor() {
         val legacy = """{"styleId":1,"bgColor":16053751,"bgAlpha":255,"primaryColor":6394075,"textColor":0,"logoPath":"","logoWhite":false}"""
         val style = WatermarkStyle.fromJson(legacy)
         assertEquals(WatermarkStyle.BRAND_BLUE, style.primaryColor)
-        assertTrue(style.logoWhite)
+        assertTrue("未设置反白时应保留 logo 原色", !style.logoWhite)
     }
 
     @Test

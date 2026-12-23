@@ -17,7 +17,7 @@ data class WatermarkStyle(
     val logoPath: String = "",
     val logoScale: Float = 1f,
     val logoAnchor: Int = 0,      // 0 左 / 1 中 / 2 右
-    val logoWhite: Boolean = true,
+    val logoWhite: Boolean = false,
     val showProject: Boolean = true,
     val showTime: Boolean = true,
     val showWeather: Boolean = true,
@@ -78,8 +78,6 @@ data class WatermarkStyle(
             else -> 255
         }
 
-        /** 预设 logo 在品牌色/深色底上用白色版本，白卡上用原色。 */
-        fun defaultLogoWhiteFor(styleId: Int): Boolean = styleId != STYLE_WHITE
         /** 品牌蓝：C100 M0 Y0 K0 / R0 G160 B233（Pantone 306u）。 */
         const val BRAND_BLUE = 0x00A0E9
         private const val DEFAULT_PRIMARY = BRAND_BLUE
@@ -112,8 +110,6 @@ data class WatermarkStyle(
                         primaryColor = DEFAULT_PRIMARY
                     )
                 }
-                val lp = o.optString("logoPath", "")
-                val lw = o.optBoolean("logoWhite", defaultLogoWhiteFor(sid))
                 WatermarkStyle(
                     styleId = sid,
                     bgColor = bg,
@@ -123,10 +119,10 @@ data class WatermarkStyle(
                         if (it == 0x6190DB) DEFAULT_PRIMARY else it
                     },
                     textColor = o.optInt("textColor", DEFAULT_TEXT),
-                    logoPath = lp,
+                    logoPath = o.optString("logoPath", ""),
                     logoScale = o.optDouble("logoScale", 1.0).toFloat().coerceIn(0.5f, 1.5f),
                     logoAnchor = o.optInt("logoAnchor", 0).coerceIn(0, 2),
-                    logoWhite = if (lp.isBlank() && sid != STYLE_WHITE) true else lw,
+                    logoWhite = o.optBoolean("logoWhite", false),
                     showProject = o.optBoolean("showProject", true),
                     showTime = o.optBoolean("showTime", true),
                     showWeather = o.optBoolean("showWeather", true),

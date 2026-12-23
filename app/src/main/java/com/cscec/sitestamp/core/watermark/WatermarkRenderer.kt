@@ -242,14 +242,6 @@ object WatermarkRenderer {
         text and 0xFF
     )
 
-    /** 主色压暗，用于落款条，让三段（标题条 / 字段区 / 落款条）颜色互不相同。 */
-    private fun darken(color: Int, factor: Float): Int {
-        val r = (((color shr 16) and 0xFF) * factor).toInt().coerceIn(0, 255)
-        val g = (((color shr 8) and 0xFF) * factor).toInt().coerceIn(0, 255)
-        val b = ((color and 0xFF) * factor).toInt().coerceIn(0, 255)
-        return Color.rgb(r, g, b)
-    }
-
     /** 两字标签用全角空格撑成四字宽，冒号位置才对得齐。 */
     private fun spreadLabel(label: String): String {
         val t = label.trim().trimEnd('：', ':')
@@ -361,9 +353,9 @@ object WatermarkRenderer {
             addRoundRect(cardRect, radius, radius, Path.Direction.CW)
         }
         canvas.clipPath(clip)
-        // 三段三色：标题条 = 主色，字段区 = 底色，落款条 = 主色压暗
+        // 三段：标题条与落款条同为主色（上下同色），字段区用底色
         val primary = data.primaryColor or 0xFF000000.toInt()
-        val footerColor = darken(primary, 0.72f)
+        val footerColor = primary
         canvas.drawRect(cardRect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = data.bgArgb })
         canvas.drawRect(
             RectF(marginX, cardTop, cardRight, cardTop + headerH),

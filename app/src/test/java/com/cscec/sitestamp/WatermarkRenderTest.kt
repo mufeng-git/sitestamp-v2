@@ -127,7 +127,7 @@ class WatermarkRenderTest {
     }
 
     @Test
-    fun blockStyleHasThreeDistinctSegments() {
+    fun blockStyleTopAndBottomSameBrandBlue() {
         val w = 1200
         val h = 1600
         val data = data(WatermarkStyle.STYLE_BLOCK).copy(
@@ -140,24 +140,24 @@ class WatermarkRenderTest {
         val overlay = WatermarkRenderer.renderOverlay(w, h, data)
         val primary = 0xFF00A0E9.toInt()
         val bg = 0xFFF4F5F7.toInt()
-        val footer = darken(primary, 0.72f)
+        val oldFooter = darken(primary, 0.72f)
         var cP = 0
         var cB = 0
-        var cF = 0
+        var cOldFooter = 0
         for (y in 0 until h) {
             for (x in 0 until w) {
                 when (overlay.getPixel(x, y)) {
                     primary -> cP++
                     bg -> cB++
-                    footer -> cF++
+                    oldFooter -> cOldFooter++
                 }
             }
         }
         overlay.recycle()
-        assertTrue("标题条主色像素应 > 50000，实际 $cP", cP > 50_000)
+        assertTrue("标题条+落款条主色像素应 > 100000，实际 $cP", cP > 100_000)
         assertTrue("字段区底色像素应 > 50000，实际 $cB", cB > 50_000)
-        assertTrue("落款条压暗色像素应 > 20000，实际 $cF", cF > 20_000)
-        assertTrue("三段颜色应互不相同", primary != bg && bg != footer && primary != footer)
+        assertTrue("上下条应同为主色，不应再出现压暗落款色，实际 $cOldFooter", cOldFooter == 0)
+        assertTrue("主色与底色应不同", primary != bg)
     }
 
     @Test
@@ -310,8 +310,11 @@ class WatermarkRenderTest {
             o2.recycle()
             assertTrue("样式 $style 关闭项目后水印高度应变小：on=$h1 off=$h2", h2 < h1)
             if (style == WatermarkStyle.STYLE_BLOCK) {
-                assertTrue("三段式标题条主色像素应 > 50000，实际 $primaryOn", primaryOn > 50_000)
-                assertTrue("关闭项目后不应再画标题条，实际 $primaryOff", primaryOff == 0)
+                assertTrue("三段式主色像素应 > 50000，实际 $primaryOn", primaryOn > 50_000)
+                assertTrue(
+                    "关闭项目后标题条应消失，仅剩同色落款条：off=$primaryOff on=$primaryOn",
+                    primaryOff in 1 until primaryOn
+                )
             }
         }
     }
