@@ -307,28 +307,10 @@ object WatermarkRenderer {
         if (addr.isNotEmpty()) rows.add("地\u3000点" to addr)
         if (rows.isEmpty()) return
 
-        // logo：透明底直接叠在标题条上（无白底托），大小 / 位置可调
-        val logoH = headerH * 0.56f
-        val logoW = if (data.logo != null) {
-            logoH * data.logoScale.coerceIn(0.5f, 1.5f)
-        } else {
-            0f
-        }
-        val contentX = if (data.logo != null && data.logoAnchor == 0) {
-            marginX + padIn + logoW + padIn * 0.6f
-        } else {
-            marginX + padIn
-        }
-        val logoLeft = when (data.logoAnchor.coerceIn(0, 2)) {
-            0 -> marginX + padIn
-            1 -> marginX + padIn + (cardW - padIn * 2f - logoW) / 2f
-            else -> marginX + cardW - padIn - logoW
-        }
-        val blockTitleMaxW = if (data.logo != null && data.logoAnchor != 0) {
-            max(logoLeft - padIn * 0.6f - contentX, cardW * 0.20f)
-        } else {
-            marginX + cardW - padIn - contentX
-        }
+        // 左侧白底方块：与标题条等高，占据卡片左上角一整块（原色 logo 居中）
+        val logoBox = if (showProject && data.logo != null) headerH else 0f
+        val contentX = if (logoBox > 0f) marginX + logoBox + padIn else marginX + padIn
+        val blockTitleMaxW = marginX + cardW - padIn - contentX
 
         var labelW = 0f
         measure.textSize = labelS
@@ -377,6 +359,12 @@ object WatermarkRenderer {
             RectF(marginX, cardTop, cardRight, cardTop + headerH),
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = primary }
         )
+        if (logoBox > 0f) {
+            canvas.drawRect(
+                RectF(marginX, cardTop, marginX + logoBox, cardTop + logoBox),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            )
+        }
         canvas.drawRect(
             RectF(marginX, cardTop + headerH + bodyH, cardRight, cardBottom),
             Paint(Paint.ANTI_ALIAS_FLAG).apply { color = footerColor }
@@ -400,7 +388,18 @@ object WatermarkRenderer {
         val headInk = inkOn(primary, null)
         val footInk = inkOn(footerColor, null)
 
-        if (showProject) drawLogo(canvas, data.logo, marginX + padIn, cardRight - padIn, cardTop + headerH / 2f, logoH, data)
+        if (logoBox > 0f && data.logo != null) {
+            val inner = logoBox * 0.78f
+            val scale = minOf(inner / data.logo.width, inner / data.logo.height)
+            val dw = data.logo.width * scale
+            val dh = data.logo.height * scale
+            val dl = marginX + (logoBox - dw) / 2f
+            val dt = cardTop + (logoBox - dh) / 2f
+            canvas.drawBitmap(
+                data.logo, null, RectF(dl, dt, dl + dw, dt + dh),
+                Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+            )
+        }
 
         // ---- 标题（超长自动缩字号，右侧永远留出 padIn，不贴边不裁字）
         val text = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -549,9 +548,10 @@ object WatermarkRenderer {
 
     /** C 白卡极简：浅底圆角卡 + 顶部主色细条 + 主色大字时间。 */
     private fun drawWhite(canvas: Canvas, w: Int, h: Int, data: WatermarkData) {
-        val unit = h * 0.0195f
-        val pad = h * 0.026f
         val cardW = w * CARD_WIDTH_RATIO
+        // 按卡片宽度取基准：横屏 / 竖屏切换时水印相对大小一致
+        val unit = cardW * 0.0394f
+        val pad = cardW * 0.0526f
         val mx = w * CARD_MARGIN_X_RATIO
         val mb = h * CARD_MARGIN_BOTTOM_RATIO
         val radius = cardW * CARD_RADIUS_RATIO

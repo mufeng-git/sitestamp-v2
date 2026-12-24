@@ -202,22 +202,6 @@ fun WatermarkSettingsSheet(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("大小", color = BrandColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
-                    Slider(
-                        value = style.logoScale,
-                        onValueChange = { onStyleChange(style.copy(logoScale = it)) },
-                        valueRange = 0.5f..1.5f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        "${(style.logoScale * 100).roundToInt()}%",
-                        color = BrandColors.TextPrimary,
-                        fontSize = 12.sp,
-                        modifier = Modifier.width(44.dp),
-                        textAlign = TextAlign.End
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("位置", color = BrandColors.TextSecondary, fontSize = 12.sp, modifier = Modifier.width(52.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         listOf(0 to "左", 1 to "中", 2 to "右").forEach { (anchor, label) ->

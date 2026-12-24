@@ -441,4 +441,43 @@ class WatermarkRenderTest {
         assertTrue("浅色背景应用深色字，实际 $inkOnLight", inkOnLight > 500)
         assertTrue("深色背景应用浅色字，实际 $whiteOnDark", whiteOnDark > 500)
     }
+
+    @Test
+    fun landscapePhotoWatermarkStaysBottomLeftAndSameSizeAcrossStyles() {
+        val w = 1600
+        val h = 1200
+        val boxes = ArrayList<Triple<Int, Int, Int>>()
+        for (style in 1..3) {
+            val data = data(style).copy(
+                bgArgb = Color.argb(255, 244, 245, 247),
+                primaryColor = 0x00A0E9
+            )
+            val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+            var left = Int.MAX_VALUE
+            var right = -1
+            var bottom = -1
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val p = overlay.getPixel(x, y)
+                    if (((p ushr 24) and 0xFF) > 128) {
+                        if (x < left) left = x
+                        if (x > right) right = x
+                        if (y > bottom) bottom = y
+                    }
+                }
+            }
+            overlay.recycle()
+            boxes.add(Triple(left, right, bottom))
+            assertTrue("横屏左边距应为 0.034w：$left", kotlin.math.abs(left - w * 0.034f) <= 3)
+            assertTrue("横屏右边应为 0.694w：$right", kotlin.math.abs(right - w * 0.694f) <= 4)
+            assertTrue("横屏底边应为 0.97h：$bottom", kotlin.math.abs(bottom - h * 0.97f) <= 3)
+        }
+        val (l1, r1, b1) = boxes[0]
+        for (i in 1 until boxes.size) {
+            val (l, r, b) = boxes[i]
+            assertTrue("横屏样式 ${i + 1} 左边应一致：$l vs $l1", kotlin.math.abs(l - l1) <= 2)
+            assertTrue("横屏样式 ${i + 1} 右边应一致：$r vs $r1", kotlin.math.abs(r - r1) <= 2)
+            assertTrue("横屏样式 ${i + 1} 底边应一致：$b vs $b1", kotlin.math.abs(b - b1) <= 2)
+        }
+    }
 }

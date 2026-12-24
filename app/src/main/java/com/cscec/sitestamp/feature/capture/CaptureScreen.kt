@@ -19,6 +19,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -34,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -73,16 +75,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -137,6 +142,14 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
     var previewView by remember { mutableStateOf<PreviewView?>(null) }
     var flashOn by remember { mutableStateOf(false) }
     var lensTick by remember { mutableIntStateOf(0) }
+    var focusPoint by remember { mutableStateOf<Offset?>(null) }
+    var focusTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(focusTick) {
+        if (focusTick > 0) {
+            delay(900)
+            focusPoint = null
+        }
+    }
     LaunchedEffect(previewView, hasCameraPermission, lensTick) {
         val pv = previewView
         if (pv != null && hasCameraPermission) cameraController.bind(pv, lifecycleOwner)
@@ -185,7 +198,7 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
                     val previewModifier = if (portrait) {
                         Modifier.fillMaxHeight().aspectRatio(3f / 4f)
                     } else {
-                        Modifier.fillMaxWidth().aspectRatio(4f / 3f)
+                        Modifier.fillMaxHeight().aspectRatio(4f / 3f)
                     }
                     BoxWithConstraints(previewModifier.align(Alignment.Center)) {
                         val density = LocalDensity.current
@@ -219,6 +232,36 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
                             render = { w, h -> vm.renderOverlay(w, h) },
                             modifier = Modifier.fillMaxSize()
                         )
+
+                        if (hasCameraPermission) {
+                            // 点按取景区：手动对焦 + 测光
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .pointerInput(previewView, hasCameraPermission) {
+                                        detectTapGestures { offset ->
+                                            val pv = previewView ?: return@detectTapGestures
+                                            cameraController.focus(pv, offset.x, offset.y)
+                                            focusPoint = offset
+                                            focusTick++
+                                        }
+                                    }
+                            )
+                            focusPoint?.let { p ->
+                                val ringPx = with(LocalDensity.current) { 72.dp.toPx() }
+                                Box(
+                                    Modifier
+                                        .offset {
+                                            IntOffset(
+                                                (p.x - ringPx / 2f).toInt(),
+                                                (p.y - ringPx / 2f).toInt()
+                                            )
+                                        }
+                                        .size(72.dp)
+                                        .border(2.dp, BrandColors.Accent, CircleShape)
+                                )
+                            }
+                        }
 
                         TopBar(
                             projectName = state.currentProject?.name ?: "未选择项目",
@@ -377,6 +420,30 @@ private fun hasPermission(context: Context, permission: String): Boolean =
 
 /** 点「照片记录」进入系统图库：优先打开最新一张水印照片，没有记录则打开图库应用。 */
 private fun openGallery(context: Context, uri: String?) {
+    val pm = context.packageManager
+    // 先解析系统图库应用（CATEGORY_APP_GALLERY），避免被文件管理器接走
+    val galleryMain = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_GALLERY)
+    val galleryPkg = galleryMain.resolveActivity(pm)?.packageName
+    if (!uri.isNullOrBlank() && galleryPkg != null) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(Uri.parse(uri), "image/*")
+                    setPackage(galleryPkg)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            return
+        } catch (_: Throwable) {
+            // 图库打不开单张就退回图库首页
+        }
+    }
+    try {
+        context.startActivity(galleryMain.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+    } catch (_: Throwable) {
+        // 没有图库应用时，最后再尝试通用查看
+    }
     if (!uri.isNullOrBlank()) {
         try {
             context.startActivity(
@@ -385,19 +452,9 @@ private fun openGallery(context: Context, uri: String?) {
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
             )
-            return
         } catch (_: Throwable) {
-            // 打不开单张就退回图库应用
+            // 忽略
         }
-    }
-    try {
-        context.startActivity(
-            Intent(Intent.ACTION_MAIN)
-                .addCategory(Intent.CATEGORY_APP_GALLERY)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    } catch (_: Throwable) {
-        // 设备没有图库应用时忽略
     }
 }
 

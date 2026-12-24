@@ -3,8 +3,10 @@ package com.cscec.sitestamp.feature.capture
 import android.content.Context
 import android.util.Size
 import android.util.Log
+import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
@@ -16,6 +18,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** CameraX 会话封装：绑定 / 切换镜头 / 闪光灯 / 拍照。 */
 class CameraController(private val context: Context) {
@@ -39,6 +42,8 @@ class CameraController(private val context: Context) {
                     .setResolutionSelector(highResSelector())
                     .setJpegQuality(92)
                     .build()
+                // 按当前屏幕方向设置照片旋转，横屏/竖屏拍出来都是正方向
+                capture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
                 imageCapture = capture
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
@@ -107,6 +112,21 @@ class CameraController(private val context: Context) {
                 }
             }
         )
+    }
+
+    /** 点按预览手动对焦 + 测光；x/y 为预览视图内的像素坐标。 */
+    fun focus(previewView: PreviewView, x: Float, y: Float) {
+        val c = camera ?: return
+        try {
+            val point = previewView.meteringPointFactory.createPoint(x, y)
+            val action = FocusMeteringAction.Builder(
+                point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            ).setAutoCancelDuration(3, TimeUnit.SECONDS).build()
+            c.cameraControl.startFocusAndMetering(action)
+        } catch (e: Exception) {
+            Log.w("SiteStamp", "focus failed: ${e.message}")
+        }
     }
 
     fun unbind() {
