@@ -56,6 +56,7 @@ object WatermarkRenderer {
         val logoScale: Float = 1f,
         val logoAnchor: Int = 0, // 0 左 / 1 中 / 2 右
         val logoWhite: Boolean = false,
+        val watermarkScale: Float = 1f,
         /** 字段区底色（已含用户设定的透明度）。 */
         val bgArgb: Int = Color.argb(186, 8, 11, 15),
         /** 标题条 / 落款 / 强调块颜色。 */
@@ -208,12 +209,27 @@ object WatermarkRenderer {
         } else {
             data
         }
-        when (safe.style) {
-            STYLE_CARD -> drawCard(canvas, w, h, safe)
-            STYLE_WHITE -> drawWhite(canvas, w, h, safe)
-            STYLE_TIMEBAR -> drawTimeBar(canvas, w, h, safe)
-            STYLE_COMPACT -> drawCompact(canvas, w, h, safe)
-            else -> drawBlock(canvas, w, h, safe)
+        // 水印整体缩放：以卡片左下角为锚点，大小可调、位置不飘
+        val scale = safe.watermarkScale.coerceIn(0.6f, 1.4f)
+        if (scale != 1f) {
+            val pivotX = w * CARD_MARGIN_X_RATIO
+            val pivotY = h * (1f - CARD_MARGIN_BOTTOM_RATIO)
+            canvas.save()
+            canvas.scale(scale, scale, pivotX, pivotY)
+            drawStyle(canvas, w, h, safe)
+            canvas.restore()
+        } else {
+            drawStyle(canvas, w, h, safe)
+        }
+    }
+
+    private fun drawStyle(canvas: Canvas, w: Int, h: Int, data: WatermarkData) {
+        when (data.style) {
+            STYLE_CARD -> drawCard(canvas, w, h, data)
+            STYLE_WHITE -> drawWhite(canvas, w, h, data)
+            STYLE_TIMEBAR -> drawTimeBar(canvas, w, h, data)
+            STYLE_COMPACT -> drawCompact(canvas, w, h, data)
+            else -> drawBlock(canvas, w, h, data)
         }
     }
 
@@ -245,7 +261,7 @@ object WatermarkRenderer {
     /** 两字标签用全角空格撑成四字宽，冒号位置才对得齐。 */
     private fun spreadLabel(label: String): String {
         val t = label.trim().trimEnd('：', ':')
-        return if (t.length == 2) t[0] + "\u3000" + t[1] else t
+        return if (t.length == 2) t[0] + "\u3000\u3000" + t[1] else t
     }
 
     /**
@@ -258,7 +274,7 @@ object WatermarkRenderer {
         val marginX = w * CARD_MARGIN_X_RATIO
         val marginBottom = h * CARD_MARGIN_BOTTOM_RATIO
         val showProject = data.showProject && data.projectName.isNotBlank()
-        val headerH = if (showProject) cardW * 0.145f else 0f
+        val headerH = if (showProject) cardW * 0.165f else 0f
         val footH = cardW * 0.082f
         val rowH = cardW * 0.085f
         val padIn = cardW * 0.030f
@@ -294,7 +310,7 @@ object WatermarkRenderer {
         // logo：透明底直接叠在标题条上（无白底托），大小 / 位置可调
         val logoH = headerH * 0.56f
         val logoW = if (data.logo != null) {
-            data.logo.width * (logoH * data.logoScale.coerceIn(0.5f, 1.5f) / data.logo.height)
+            logoH * data.logoScale.coerceIn(0.5f, 1.5f)
         } else {
             0f
         }
@@ -380,7 +396,7 @@ object WatermarkRenderer {
             linePaint(Color.argb(56, 255, 255, 255), edgeW)
         )
 
-        val ink = inkOn(data.bgArgb, data.textColor)
+        val ink = inkOn(data.bgArgb, null)
         val headInk = inkOn(primary, null)
         val footInk = inkOn(footerColor, null)
 
@@ -461,21 +477,29 @@ object WatermarkRenderer {
         data: WatermarkData
     ): Float {
         if (logo == null) return 0f
-        val h = baseHeight * data.logoScale.coerceIn(0.5f, 1.5f)
-        val scale = h / logo.height
-        val dw = logo.width * scale
+        // 白色方底 + 原色 logo 居中，尺寸沿用原预设（baseHeight × logoScale）
+        val side = baseHeight * data.logoScale.coerceIn(0.5f, 1.5f)
         val left = when (data.logoAnchor.coerceIn(0, 2)) {
             0 -> bandLeft
-            1 -> bandLeft + (bandRight - bandLeft - dw) / 2f
-            else -> bandRight - dw
+            1 -> bandLeft + (bandRight - bandLeft - side) / 2f
+            else -> bandRight - side
         }
-        val top = centerY - h / 2f
-        val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
-        if (data.logoWhite) {
-            paint.colorFilter = PorterDuffColorFilter(Color.WHITE, PorterDuff.Mode.SRC_IN)
-        }
-        canvas.drawBitmap(logo, null, RectF(left, top, left + dw, top + h), paint)
-        return dw
+        val top = centerY - side / 2f
+        canvas.drawRect(
+            RectF(left, top, left + side, top + side),
+            Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        )
+        val inner = side * 0.84f
+        val scale = minOf(inner / logo.width, inner / logo.height)
+        val dw = logo.width * scale
+        val dh = logo.height * scale
+        val dl = left + (side - dw) / 2f
+        val dt = top + (side - dh) / 2f
+        canvas.drawBitmap(
+            logo, null, RectF(dl, dt, dl + dw, dt + dh),
+            Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+        )
+        return side
     }
 
     /** 单行截断（超宽加 …），用于极简卡片的单行文本。 */
@@ -539,7 +563,7 @@ object WatermarkRenderer {
         val showProject = data.showProject && data.projectName.isNotBlank()
         val hasTitleRow = showProject || data.logo != null
 
-        val ink = inkOn(data.bgArgb, data.textColor)
+        val ink = inkOn(data.bgArgb, null)
         val sub = secondaryOn(ink)
         val boldFace = face(true)
         val normalFace = face(false)
@@ -628,7 +652,7 @@ object WatermarkRenderer {
 
         text.textSize = timeS
         text.typeface = boldFace
-        text.color = data.primaryColor
+        text.color = ink
         text.letterSpacing = -0.01f
         canvas.drawText(cleanTime(data.captureTime), mx + pad, y + timeS, text)
         text.letterSpacing = 0f
@@ -675,7 +699,7 @@ object WatermarkRenderer {
             Paint().apply { color = data.primaryColor }
         )
 
-        val ink = inkOn(data.bgArgb, data.textColor)
+        val ink = inkOn(data.bgArgb, null)
         val sub = secondaryOn(ink)
         val timeS = h * 0.043f
         val subS = h * 0.017f
@@ -733,7 +757,7 @@ object WatermarkRenderer {
         val pad = h * 0.020f
         val s1 = unit * 1.05f
         val s2 = unit * 0.82f
-        val ink = inkOn(data.bgArgb, data.textColor)
+        val ink = inkOn(data.bgArgb, null)
         val sub = secondaryOn(ink)
         val boldFace = face(true)
         val normalFace = face(false)
@@ -813,7 +837,7 @@ object WatermarkRenderer {
 
         val boldFace = face(true)
         val normalFace = face(false)
-        val ink = inkOn(data.bgArgb, data.textColor)
+        val ink = inkOn(data.bgArgb, null)
         val sub = secondaryOn(ink)
 
         val rawTime = cleanTime(data.captureTime)

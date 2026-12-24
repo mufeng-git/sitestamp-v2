@@ -354,4 +354,90 @@ class WatermarkRenderTest {
             assertTrue("样式 ${i + 1} 底边应与三段式一致：$b vs $b1", kotlin.math.abs(b - b1) <= 2)
         }
     }
+
+    @Test
+    fun watermarkScaleShrinksWatermarkAnchoredBottomLeft() {
+        val w = 1200
+        val h = 1600
+        val base = data(WatermarkStyle.STYLE_BLOCK).copy(
+            bgArgb = Color.argb(255, 244, 245, 247),
+            primaryColor = 0x00A0E9
+        )
+        fun box(scale: Float): Triple<Int, Int, Int> {
+            val o = WatermarkRenderer.renderOverlay(w, h, base.copy(watermarkScale = scale))
+            var left = Int.MAX_VALUE
+            var right = -1
+            var bottom = -1
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    if (((o.getPixel(x, y) ushr 24) and 0xFF) > 128) {
+                        if (x < left) left = x
+                        if (x > right) right = x
+                        if (y > bottom) bottom = y
+                    }
+                }
+            }
+            o.recycle()
+            return Triple(left, right, bottom)
+        }
+        val full = box(1f)
+        val small = box(0.7f)
+        assertTrue("缩小后卡片应更窄：${small.second} vs ${full.second}", small.second < full.second)
+        assertTrue("底边应基本不动：${small.third} vs ${full.third}", kotlin.math.abs(small.third - full.third) <= 4)
+        assertTrue("左边应基本不动：${small.first} vs ${full.first}", kotlin.math.abs(small.first - full.first) <= 4)
+    }
+
+    @Test
+    fun logoRenderedOnWhiteSquareWithOriginalColor() {
+        val w = 1200
+        val h = 1600
+        val logoColor = Color.rgb(0, 174, 239)
+        val logo = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        logo.eraseColor(logoColor)
+        val data = data(WatermarkStyle.STYLE_BLOCK).copy(
+            bgArgb = Color.argb(255, 244, 245, 247),
+            primaryColor = 0x00A0E9,
+            logo = logo,
+            logoWhite = false
+        )
+        val overlay = WatermarkRenderer.renderOverlay(w, h, data)
+        var white = 0
+        var logoPx = 0
+        for (y in 880 until 1010) {
+            for (x in 40 until 200) {
+                val p = overlay.getPixel(x, y)
+                if (p == Color.WHITE) white++
+                if (p == (0xFF000000.toInt() or logoColor)) logoPx++
+            }
+        }
+        overlay.recycle()
+        assertTrue("logo 应有白色方底，实际白像素 $white", white > 800)
+        assertTrue("方底内应为原色 logo，实际 $logoPx", logoPx > 1_500)
+    }
+
+    @Test
+    fun textColorFollowsBackground() {
+        val w = 1200
+        val h = 1600
+        val light = data(WatermarkStyle.STYLE_BLOCK).copy(
+            bgArgb = Color.argb(255, 244, 245, 247),
+            primaryColor = 0x00A0E9
+        )
+        val dark = light.copy(bgArgb = Color.argb(255, 8, 11, 15))
+        val o1 = WatermarkRenderer.renderOverlay(w, h, light)
+        val o2 = WatermarkRenderer.renderOverlay(w, h, dark)
+        val ink = 0xFF181A1E.toInt()
+        var inkOnLight = 0
+        var whiteOnDark = 0
+        for (y in 1300 until 1600) {
+            for (x in 40 until 900) {
+                if (o1.getPixel(x, y) == ink) inkOnLight++
+                if (o2.getPixel(x, y) == Color.WHITE) whiteOnDark++
+            }
+        }
+        o1.recycle()
+        o2.recycle()
+        assertTrue("浅色背景应用深色字，实际 $inkOnLight", inkOnLight > 500)
+        assertTrue("深色背景应用浅色字，实际 $whiteOnDark", whiteOnDark > 500)
+    }
 }

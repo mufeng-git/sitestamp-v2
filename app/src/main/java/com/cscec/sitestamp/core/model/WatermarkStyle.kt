@@ -18,6 +18,7 @@ data class WatermarkStyle(
     val logoScale: Float = 1f,
     val logoAnchor: Int = 0,      // 0 左 / 1 中 / 2 右
     val logoWhite: Boolean = false,
+    val watermarkScale: Float = 1f,   // 水印整体缩放 0.6–1.4
     val showProject: Boolean = true,
     val showTime: Boolean = true,
     val showWeather: Boolean = true,
@@ -38,6 +39,7 @@ data class WatermarkStyle(
         put("logoScale", logoScale.toDouble())
         put("logoAnchor", logoAnchor)
         put("logoWhite", logoWhite)
+        put("watermarkScale", watermarkScale.toDouble())
         put("showProject", showProject)
         put("showTime", showTime)
         put("showWeather", showWeather)
@@ -118,11 +120,13 @@ data class WatermarkStyle(
                         // 老默认色 0x6190DB 统一迁移到新品牌蓝
                         if (it == 0x6190DB) DEFAULT_PRIMARY else it
                     },
-                    textColor = o.optInt("textColor", DEFAULT_TEXT),
+                    // 文字颜色始终跟随背景自动适配（深底浅字 / 浅底深字）
+                    textColor = DEFAULT_TEXT,
                     logoPath = o.optString("logoPath", ""),
                     logoScale = o.optDouble("logoScale", 1.0).toFloat().coerceIn(0.5f, 1.5f),
                     logoAnchor = o.optInt("logoAnchor", 0).coerceIn(0, 2),
                     logoWhite = o.optBoolean("logoWhite", false),
+                    watermarkScale = o.optDouble("watermarkScale", 1.0).toFloat().coerceIn(0.6f, 1.4f),
                     showProject = o.optBoolean("showProject", true),
                     showTime = o.optBoolean("showTime", true),
                     showWeather = o.optBoolean("showWeather", true),

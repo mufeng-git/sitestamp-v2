@@ -503,9 +503,11 @@ class CaptureViewModel(private val container: AppContainer) : ViewModel() {
             logoScale = state.style.logoScale,
             logoAnchor = state.style.logoAnchor,
             logoWhite = state.style.logoWhite,
+            watermarkScale = state.style.watermarkScale,
             bgArgb = state.style.bgArgb(),
             primaryColor = state.style.primaryColor,
-            textColor = state.style.textColor.takeIf { it != 0 },
+            // 文字颜色始终跟随背景自动适配（深底浅字 / 浅底深字）
+            textColor = null,
             showCoords = state.style.showCoords,
             showGps = state.style.showCoords,
             showProject = state.style.showProject,

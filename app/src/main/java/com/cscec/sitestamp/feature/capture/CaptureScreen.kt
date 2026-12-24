@@ -2,8 +2,10 @@ package com.cscec.sitestamp.feature.capture
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.view.PreviewView
@@ -156,7 +158,6 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
 
     var showProjectSheet by remember { mutableStateOf(false) }
     var showTemplateSheet by remember { mutableStateOf(false) }
-    var showGallery by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var pickingField by remember { mutableStateOf<TemplateField?>(null) }
 
@@ -248,7 +249,12 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
                                 onError = { msg -> vm.showBanner(msg, false) }
                             )
                         },
-                        onThumbClick = { showGallery = true },
+                        onThumbClick = {
+                            openGallery(
+                                context,
+                                state.lastThumb ?: state.recentPhotos.firstOrNull()?.watermarkedUri
+                            )
+                        },
                         onSettings = { showSettings = true }
                     )
                 }
@@ -342,9 +348,6 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
             onDismiss = { pickingField = null }
         )
     }
-    if (showGallery) {
-        GallerySheet(records = state.recentPhotos, onDismiss = { showGallery = false })
-    }
     if (showSettings) {
         WatermarkSettingsSheet(
             style = state.style,
@@ -371,6 +374,32 @@ fun CaptureScreen(state: CaptureUiState, vm: CaptureViewModel) {
 
 private fun hasPermission(context: Context, permission: String): Boolean =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+/** 点「照片记录」进入系统图库：优先打开最新一张水印照片，没有记录则打开图库应用。 */
+private fun openGallery(context: Context, uri: String?) {
+    if (!uri.isNullOrBlank()) {
+        try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(Uri.parse(uri), "image/*")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+            return
+        } catch (_: Throwable) {
+            // 打不开单张就退回图库应用
+        }
+    }
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_APP_GALLERY)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (_: Throwable) {
+        // 设备没有图库应用时忽略
+    }
+}
 
 @Composable
 private fun UpdateDialog(

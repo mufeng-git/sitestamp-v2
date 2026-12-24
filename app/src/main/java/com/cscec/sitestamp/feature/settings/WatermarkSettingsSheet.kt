@@ -115,6 +115,26 @@ fun WatermarkSettingsSheet(
             }
 
             item {
+                SsSectionTitle("水印大小")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Slider(
+                        value = style.watermarkScale,
+                        onValueChange = { onStyleChange(style.copy(watermarkScale = it)) },
+                        valueRange = 0.6f..1.4f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        "${(style.watermarkScale * 100).roundToInt()}%",
+                        color = BrandColors.TextPrimary,
+                        fontSize = 12.sp,
+                        modifier = Modifier.width(44.dp),
+                        textAlign = TextAlign.End
+                    )
+                }
+                Spacer(Modifier.height(14.dp))
+            }
+
+            item {
                 SsSectionTitle("底色")
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     BG_COLORS.forEach { rgb ->
@@ -153,16 +173,6 @@ fun WatermarkSettingsSheet(
                             onClick = { onStyleChange(style.copy(primaryColor = rgb)) }
                         )
                     }
-                }
-                Spacer(Modifier.height(14.dp))
-            }
-
-            item {
-                SsSectionTitle("文字颜色")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextChip("自动", style.textColor == 0) { onStyleChange(style.copy(textColor = 0)) }
-                    TextChip("白色", style.textColor == 0xFFFFFF) { onStyleChange(style.copy(textColor = 0xFFFFFF)) }
-                    TextChip("深色", style.textColor == 0x181A1E) { onStyleChange(style.copy(textColor = 0x181A1E)) }
                 }
                 Spacer(Modifier.height(14.dp))
             }
@@ -215,10 +225,6 @@ fun WatermarkSettingsSheet(
                                 onStyleChange(style.copy(logoAnchor = anchor))
                             }
                         }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    TextChip(if (style.logoWhite) "反白 开" else "反白 关", style.logoWhite) {
-                        onStyleChange(style.copy(logoWhite = !style.logoWhite))
                     }
                 }
                 Spacer(Modifier.height(14.dp))
