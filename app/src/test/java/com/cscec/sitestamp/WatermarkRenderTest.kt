@@ -403,8 +403,9 @@ class WatermarkRenderTest {
         val overlay = WatermarkRenderer.renderOverlay(w, h, data)
         var white = 0
         var logoPx = 0
-        for (y in 880 until 1010) {
-            for (x in 40 until 200) {
+        // 扫描区域放宽到整个标题条带：不同平台字体宽度不同，卡片顶部位置会有差异
+        for (y in 800 until 1200) {
+            for (x in 40 until 220) {
                 val p = overlay.getPixel(x, y)
                 if (p == Color.WHITE) white++
                 if (p == (0xFF000000.toInt() or logoColor)) logoPx++
